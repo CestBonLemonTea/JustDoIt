@@ -49,7 +49,7 @@ export function WeekPage({ onOpenDay, onImport }: { onOpenDay: (weekday: Weekday
           >
             <div className="day">
               {WEEKDAY_LABEL[day.weekday as Weekday]}
-              {day.weekday === today && <div style={{ color: 'var(--accent)', fontSize: 10, marginTop: 2 }}>今天</div>}
+              {day.weekday === today && <div className="today-mark">今天</div>}
             </div>
             <div className="main">
               <div className="title-row">
