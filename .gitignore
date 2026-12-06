@@ -30,3 +30,9 @@ vite.config.ts.timestamp-*
 .env.*
 google-services.json
 keystore.properties
+
+# 本地校验截图
+shots
+
+# tsc 增量构建信息
+tsconfig.tsbuildinfo

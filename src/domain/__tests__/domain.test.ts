@@ -6,6 +6,7 @@ import { forceGifLoop } from '../../platform/gifLoop'
 import { announcementFor, speechCues } from '../announce'
 import { isNewer } from '../../platform/update'
 import { weekKeyOf, trainingWeekdayOf, nextResetAt, trainingDayKey } from '../week'
+import { dayStatus } from '../types'
 import {
   begin,
   completeSet,
@@ -794,5 +795,81 @@ describe('语音播报：换动作时念要领', () => {
       restTotalMs: 60000,
     } as any
     expect(announcementFor('SET_TIMEUP', state)).toBe('休息 60 秒，下一个：深蹲')
+  })
+})
+
+describe('休息日开关', () => {
+  it('休息日可以带动作（动作选填），不会被清洗成训练日', () => {
+    const p = sanitizePlan({
+      id: 'p2',
+      name: '带休息日动作',
+      days: [
+        {
+          id: 'd1',
+          weekday: 1,
+          isRestDay: true,
+          title: '周一',
+          exercises: [{ name: '深蹲', scheme: '10次×2组', rest: '60' }],
+        },
+      ],
+    })!
+    const d = p.days.find((x) => x.weekday === 1)!
+    expect(d.isRestDay).toBe(true)
+    expect(d.exercises).toHaveLength(1)
+  })
+
+  it('显式标成训练日、暂时没动作 → 刷新后仍是训练日（开关说了算）', () => {
+    const p = sanitizePlan({
+      id: 'p3',
+      name: '空训练日',
+      days: [{ id: 'd1', weekday: 2, isRestDay: false, title: '周二', exercises: [] }],
+    })!
+    expect(p.days.find((x) => x.weekday === 2)!.isRestDay).toBe(false)
+  })
+
+  it('老数据没有 isRestDay 字段 → 没有动作就算休息日', () => {
+    const p = sanitizePlan({
+      id: 'p4',
+      name: '老数据',
+      days: [{ id: 'd1', weekday: 3, title: '周三', exercises: [] }],
+    })!
+    expect(p.days.find((x) => x.weekday === 3)!.isRestDay).toBe(true)
+  })
+})
+
+describe('dayStatus：三个列表共用同一套判断', () => {
+  const mk = (isRestDay: boolean, n: number) => ({
+    id: 'd',
+    weekday: 1 as const,
+    isRestDay,
+    title: '周一',
+    exercises: Array.from({ length: n }, (_, i) => ({
+      id: 'e' + i,
+      order: i,
+      name: '深蹲',
+      scheme: '10次×1组',
+      restSec: 60,
+      restSecRaw: '60',
+      cues: '',
+      substitutes: [],
+      needsConfirm: [],
+    })),
+  })
+
+  it('休息日 + 无动作 → rest', () => {
+    expect(dayStatus(mk(true, 0))).toBe('rest')
+  })
+  it('休息日 + 有备选动作 → 仍是 rest（不因为有动作就变训练日）', () => {
+    expect(dayStatus(mk(true, 2))).toBe('rest')
+  })
+  it('训练日 + 无动作 → train-empty', () => {
+    expect(dayStatus(mk(false, 0))).toBe('train-empty')
+  })
+  it('训练日 + 有动作 → train', () => {
+    expect(dayStatus(mk(false, 3))).toBe('train')
+  })
+  it('没有这一天 → rest', () => {
+    expect(dayStatus(undefined)).toBe('rest')
+    expect(dayStatus(null)).toBe('rest')
   })
 })

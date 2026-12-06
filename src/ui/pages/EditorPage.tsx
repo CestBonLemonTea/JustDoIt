@@ -75,7 +75,7 @@ export function EditorPage({ weekday, onBack }: { weekday: Weekday; onBack: () =
       if (!d) return
       d.exercises = d.exercises.filter((e) => e.id !== id)
       d.exercises.forEach((e, i) => (e.order = i))
-      d.isRestDay = d.exercises.length === 0
+      // 训练日/休息日只由上面的开关决定，删空动作不会偷偷改这一天的性质
     })
     setOpenId(null)
   }
@@ -89,7 +89,7 @@ export function EditorPage({ weekday, onBack }: { weekday: Weekday; onBack: () =
       const d = plan.days.find((x) => x.weekday === selDay)
       if (!d) return
       d.exercises.push(ex)
-      d.isRestDay = false
+      // 休息日加动作不改变这一天的性质，避免「填个备选动作就被算成训练日」
     })
     setOpenId(ex.id)
   }
@@ -133,10 +133,33 @@ export function EditorPage({ weekday, onBack }: { weekday: Weekday; onBack: () =
         <input value={titleDraft} onChange={(e) => setTitleDraft(e.target.value)} onBlur={saveTitle} />
       </div>
 
+      <div className="setting-item" style={{ marginBottom: 14 }}>
+        <div>
+          <div className="label">训练日</div>
+          <div className="desc">
+            {day?.isRestDay ? '休息日 · 动作选填，填了也可以当天手动练' : '训练日 · 建议至少 1 个动作'}
+          </div>
+        </div>
+        <Toggle
+          checked={!day?.isRestDay}
+          onChange={(v) => {
+            mutate((plan) => {
+              const d = plan.days.find((x) => x.weekday === selDay)
+              if (d) d.isRestDay = !v
+            })
+            showToast(v ? '已设为训练日' : '已设为休息日，动作改为选填')
+          }}
+        />
+      </div>
+
       {day && day.exercises.length === 0 && (
         <div className="empty" style={{ padding: '34px 10px' }}>
-          <div className="big">🛌</div>
-          <p>这天还没有动作，视作休息日。</p>
+          <div className="big">{day.isRestDay ? '🛌' : '📝'}</div>
+          <p>
+            {day.isRestDay
+              ? '休息日。想练的话，点下面的「添加动作」也能填。'
+              : '训练日还没有动作，点下面的「添加动作」加一个。'}
+          </p>
         </div>
       )}
 

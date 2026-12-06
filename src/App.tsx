@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { useApp } from './data/store'
 import type { DayPlan, Session, Weekday } from './domain/types'
-import { WEEKDAY_LABEL } from './domain/types'
+import { WEEKDAY_LABEL, dayStatus } from './domain/types'
 import { createSession } from './domain/session'
 import { weekKeyOf, trainingWeekdayOf, trainingDayKey } from './domain/week'
 import { onStretchReminderTap, cancelStretchReminder } from './platform/notify'
@@ -219,31 +219,39 @@ export default function App() {
         <div className="day-pick-list">
           {data.plan.days.map((d) => {
             const today = d.weekday === trainingWeekdayOf(new Date(), data.settings.weekResetHour)
-            const rest = d.exercises.length === 0
+            const status = dayStatus(d)
+            const rest = status === 'rest'
+            const canStart = d.exercises.length > 0
             const running = data.sessions.some(
               (x) =>
                 x.status === 'active' &&
                 x.dayPlanId === d.id &&
                 x.weekKey === weekKeyOf(new Date(), data.settings.weekResetHour),
             )
+            const statusLabel = rest ? '休息日' : '训练日'
+            // 标题本身就叫「训练/休息日」时不再重复一遍，交给右侧标签说
+            const autoTitle = /^(训练日?|休息日?)$/.test(d.title.trim())
             return (
               <button
                 key={d.id}
-                className={`day-pick ${today ? 'current' : ''}`}
-                disabled={rest}
+                className={`day-pick ${today ? 'current' : ''} ${rest ? 'is-rest' : 'is-train'}`}
+                disabled={!canStart}
                 onClick={() => void startTraining(d)}
               >
                 <span className="dp-day">{WEEKDAY_LABEL[d.weekday]}</span>
-                <span className="dp-title">{rest ? '休息日' : d.title}</span>
+                <span className="dp-title">{autoTitle ? '' : d.title}</span>
+                <span className={`dp-tag ${rest ? 'is-rest' : 'is-train'}`}>{statusLabel}</span>
                 <span className="dp-count">
-                  {rest ? '—' : running ? '进行中' : `${d.exercises.length} 个动作`}
+                  {running ? '进行中' : canStart ? `${d.exercises.length} 个动作` : rest ? '—' : '没动作'}
                 </span>
               </button>
             )
           })}
         </div>
         <div className="hint" style={{ marginTop: 10 }}>
-          训练记录会算在所选那天的名下，不影响其他天的进度
+          {data.plan.days.some((d) => d.exercises.length === 0)
+            ? '标「休息日」的练不练都行，没动作的那几天不可选；训练记录会算在所选那天的名下'
+            : '训练记录会算在所选那天的名下，不影响其他天的进度'}
         </div>
       </Modal>
 

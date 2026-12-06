@@ -1,7 +1,7 @@
 import React from 'react'
 import { useApp } from '../../data/store'
 import type { Weekday } from '../../domain/types'
-import { TAG_META, WEEKDAY_LABEL } from '../../domain/types'
+import { TAG_META, WEEKDAY_LABEL, dayStatus } from '../../domain/types'
 import { progressOfSession, latestSessionFor, tagDistribution, totalSetsOfDay } from '../../domain/progress'
 import { formatDateCN, resetLabel, trainingWeekdayOf, weekKeyOf, weekRange } from '../../domain/week'
 
@@ -35,7 +35,9 @@ export function WeekPage({ onOpenDay, onImport }: { onOpenDay: (weekday: Weekday
       {data.plan.days.map((day) => {
         const dist = tagDistribution(day)
         const sets = totalSetsOfDay(day)
-        const isRest = day.isRestDay || day.exercises.length === 0
+        const status = dayStatus(day)
+        const isRest = status === 'rest'
+        const noExercises = day.exercises.length === 0
         const session = latestSessionFor(data.sessions, day.id, weekKey)
         const progress = progressOfSession(session)
         const percent = progress.totalSets > 0 ? progress.percent : 0
@@ -50,11 +52,18 @@ export function WeekPage({ onOpenDay, onImport }: { onOpenDay: (weekday: Weekday
               {day.weekday === today && <div style={{ color: 'var(--accent)', fontSize: 10, marginTop: 2 }}>今天</div>}
             </div>
             <div className="main">
-              <div className="title">{day.title}</div>
+              <div className="title-row">
+                <div className="title">{day.title}</div>
+                <span className={`day-tag ${isRest ? 'is-rest' : 'is-train'}`}>{isRest ? '休息日' : '训练日'}</span>
+              </div>
 
               {isRest ? (
                 <div className="meta">
-                  <span>无训练安排</span>
+                  <span>{noExercises ? '无训练安排' : `${day.exercises.length} 个备选动作`}</span>
+                </div>
+              ) : noExercises ? (
+                <div className="meta">
+                  <span>还没加动作</span>
                 </div>
               ) : (
                 <>

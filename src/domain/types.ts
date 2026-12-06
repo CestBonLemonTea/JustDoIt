@@ -71,6 +71,18 @@ export interface DayPlan {
   exercises: Exercise[]
 }
 
+/** 一天的状态：休息日 / 训练日但没排动作 / 正常训练日 */
+export type DayStatus = 'rest' | 'train-empty' | 'train'
+
+/**
+ * 周计划、今日页、自选锻炼日列表都从这里取状态，避免三处各写一套判断。
+ * 只有 isRestDay 能决定「是不是休息日」，动作数量只影响是不是空的。
+ */
+export function dayStatus(day?: DayPlan | null): DayStatus {
+  if (!day || day.isRestDay) return 'rest'
+  return day.exercises.length === 0 ? 'train-empty' : 'train'
+}
+
 export interface Plan {
   id: string
   name: string

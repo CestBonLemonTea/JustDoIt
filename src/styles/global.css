@@ -443,13 +443,41 @@ select:focus {
   flex: 1;
   min-width: 0;
 }
+.week-card .title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+}
 .week-card .title {
+  flex: 1;
+  min-width: 0;
   font-size: 15.5px;
   font-weight: 700;
-  margin-bottom: 5px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* 训练日 / 休息日标签：颜色 + 文字双通道，不靠灰字猜 */
+.day-tag {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.5;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.day-tag.is-train {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-border, rgba(255, 106, 43, 0.35));
+}
+.day-tag.is-rest {
+  color: var(--muted);
+  background: var(--surface-2);
+  border-color: var(--line);
 }
 .week-card .meta {
   font-size: 12px;
@@ -2148,6 +2176,38 @@ select:focus {
 }
 .day-pick:disabled {
   opacity: 0.42;
+}
+/* 自选列表也要一眼分出训练日和休息日 */
+.day-pick.is-rest {
+  background: transparent;
+  border-style: dashed;
+}
+.day-pick.is-rest:not(:disabled) {
+  border-color: var(--line-2, var(--line));
+}
+.day-pick.is-rest .dp-title {
+  color: var(--muted);
+  font-weight: 600;
+}
+.day-pick .dp-tag {
+  flex: none;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.5;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.day-pick .dp-tag.is-train {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-border, rgba(255, 106, 43, 0.35));
+}
+.day-pick .dp-tag.is-rest {
+  color: var(--muted);
+  background: var(--surface-2);
+  border-color: var(--line);
 }
 .day-pick.current {
   border-color: var(--accent-border, rgba(255, 106, 43, 0.4));

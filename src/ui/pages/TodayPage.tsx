@@ -2,7 +2,7 @@ import React from 'react'
 import { Ring, TagChip } from '../../ui/components'
 import { useApp } from '../../data/store'
 import type { DayPlan } from '../../domain/types'
-import { TAG_META, WEEKDAY_LABEL } from '../../domain/types'
+import { TAG_META, WEEKDAY_LABEL, dayStatus } from '../../domain/types'
 import { formatDateCN, weekKeyOf, trainingWeekdayOf } from '../../domain/week'
 import { latestSessionFor, progressOfSession, tagDistribution, totalSetsOfDay } from '../../domain/progress'
 
@@ -53,6 +53,11 @@ export function TodayPage({
   )
 
   const percent = progress.totalSets > 0 ? progress.percent : 0
+  // 真正的休息日：没有这一天，或者被明确标成休息日
+  const status = dayStatus(day)
+  const isRest = status === 'rest'
+  // 训练日但一个动作都没填
+  const trainDayEmpty = status === 'train-empty'
 
   return (
     <div className="screen with-tabbar col">
@@ -84,7 +89,7 @@ export function TodayPage({
             查看周计划
           </button>
         </div>
-      ) : !day || day.exercises.length === 0 ? (
+      ) : isRest ? (
         <>
           <div className="today-hero" style={{ marginTop: 40 }}>
             <div style={{ fontSize: 46 }}>🛌</div>
@@ -93,6 +98,11 @@ export function TodayPage({
             </div>
             <div className="today-sets">恢复也是训练的一部分</div>
           </div>
+          {day && day.exercises.length > 0 && (
+            <button className="btn secondary" style={{ marginBottom: 10 }} onClick={() => onStart(day)}>
+              今天还是练一下（{day.exercises.length} 个动作）
+            </button>
+          )}
           <button className="link-btn" onClick={onPickDay}>
             今天不练这个？换一天练 ›
           </button>
@@ -103,7 +113,29 @@ export function TodayPage({
             </button>
           </div>
         </>
-      ) : (
+      ) : trainDayEmpty ? (
+        <>
+          <div className="today-hero" style={{ marginTop: 40 }}>
+            <div style={{ fontSize: 46 }}>📝</div>
+            <div className="today-percent" style={{ fontSize: 26, marginTop: 8 }}>
+              训练日还没有动作
+            </div>
+            <div className="today-sets">去周计划给这天加上动作，或直接改成休息日</div>
+          </div>
+          <button className="btn primary" style={{ marginBottom: 10 }} onClick={onOpenWeek}>
+            去加动作
+          </button>
+          <button className="link-btn" onClick={onPickDay}>
+            今天不练这个？换一天练 ›
+          </button>
+
+          <div className="today-footer">
+            <button className="btn ghost" onClick={onOpenWeek}>
+              去周计划看看
+            </button>
+          </div>
+        </>
+      ) : day ? (
         <>
           <div className="today-hero">
             <Ring ratio={progress.ratio} size={196} stroke={11} glow={percent === 100}>
@@ -161,7 +193,7 @@ export function TodayPage({
             )}
           </div>
         </>
-      )}
+      ) : null}
     </div>
   )
 }

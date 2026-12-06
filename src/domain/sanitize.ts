@@ -67,7 +67,9 @@ function sanitizeDay(raw: unknown, weekday: Weekday): DayPlan {
   return {
     id: str(obj.id) || uid('day'),
     weekday,
-    isRestDay: exercises.length === 0,
+    // 存过 isRestDay 标记就以它为准（休息日也可以有动作，只是选填）；
+    // 老数据没有这个字段，沿用旧语义：没有动作就算休息日
+    isRestDay: typeof obj.isRestDay === 'boolean' ? obj.isRestDay : exercises.length === 0,
     title: str(obj.title).trim() || (exercises.length ? `周${weekday}` : '休息日'),
     exercises,
   }
