@@ -47,15 +47,16 @@ export function WeekPage({ onOpenDay, onImport }: { onOpenDay: (weekday: Weekday
             className={`week-card ${isRest ? 'rest' : ''} ${day.weekday === today ? 'today' : ''}`}
             onClick={() => onOpenDay(day.weekday as Weekday)}
           >
-            <div className="day">
-              {WEEKDAY_LABEL[day.weekday as Weekday]}
-              {day.weekday === today && <div className="today-mark">今天</div>}
-            </div>
             <div className="main">
-              <div className="title-row">
-                <div className="title">{day.title}</div>
-                <span className={`day-tag ${isRest ? 'is-rest' : 'is-train'}`}>{isRest ? '休息日' : '训练日'}</span>
+              {/* 星期 + 训练日/休息日 收成标题上方的小字前缀，标题吃满整行 */}
+              <div className="card-prefix">
+                <span className={`pfx-day${day.weekday === today ? ' is-today' : ''}`}>
+                  {WEEKDAY_LABEL[day.weekday as Weekday]}
+                </span>
+                <span className={`pfx-tag ${isRest ? 'is-rest' : 'is-train'}`}>{isRest ? '休息日' : '训练日'}</span>
+                {day.weekday === today && <span className="pfx-today">今天</span>}
               </div>
+              <div className="title">{day.title}</div>
 
               {isRest ? (
                 <div className="meta">
