@@ -5,6 +5,7 @@ import type { DayPlan } from '../../domain/types'
 import { TAG_META, WEEKDAY_LABEL, dayStatus } from '../../domain/types'
 import { formatDateCN, weekKeyOf, trainingWeekdayOf } from '../../domain/week'
 import { latestSessionFor, progressOfSession, tagDistribution, totalSetsOfDay } from '../../domain/progress'
+import { isTrainingNow } from '../../domain/session'
 
 function formatClock2(ts: number): string {
   const d = new Date(ts)
@@ -40,16 +41,12 @@ export function TodayPage({
   const aliveIds = new Set(data.plan.days.map((d) => d.id))
   // 挂了「稍后拉伸」提醒的会话
   const pendingStretch = data.sessions.find(
-    (x) => x.status === 'active' && typeof x.stretchRemindAt === 'number' && x.stretchRemindAt > 0,
+    (x) => isTrainingNow(x) && typeof x.stretchRemindAt === 'number' && x.stretchRemindAt > 0,
   )
   const stretchDay = pendingStretch ? data.plan.days.find((d) => d.id === pendingStretch.dayPlanId) : undefined
 
   const otherActive = data.sessions.find(
-    (x) =>
-      x.status === 'active' &&
-      x.weekKey === weekKey &&
-      x.dayPlanId !== (day?.id ?? '') &&
-      aliveIds.has(x.dayPlanId),
+    (x) => isTrainingNow(x) && x.weekKey === weekKey && x.dayPlanId !== (day?.id ?? '') && aliveIds.has(x.dayPlanId),
   )
 
   const percent = progress.totalSets > 0 ? progress.percent : 0
@@ -182,7 +179,7 @@ export function TodayPage({
             ) : (
               <>
                 <button className="btn primary" onClick={() => onStart(day)}>
-                  {session?.status === 'active' ? '继续训练' : '开始训练'}
+                  {session && isTrainingNow(session) ? '继续训练' : '开始训练'}
                 </button>
                 <div className="hint">
                   {otherActive

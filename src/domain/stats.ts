@@ -2,6 +2,7 @@
 import type { Session } from './types'
 import { weekKeyOf } from './week'
 import { progressOfSession } from './progress'
+import { begunAt } from './session'
 
 export interface OverallStats {
   /** 完成的训练次数 */
@@ -136,8 +137,9 @@ export function sessionsByWeek(sessions: Session[]): Array<{ weekKey: string; it
 }
 
 export function sessionMinutes(s: Session): number {
-  const end = s.endedAt ?? s.startedAt
-  return Math.max(1, Math.round((end - s.startedAt) / 60000))
+  const start = begunAt(s) ?? s.startedAt
+  const end = s.endedAt ?? start
+  return Math.max(1, Math.round((end - start) / 60000))
 }
 
 export function formatSessionTime(ts: number): string {

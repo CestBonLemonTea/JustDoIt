@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useApp } from './data/store'
 import type { DayPlan, Session, Weekday } from './domain/types'
 import { WEEKDAY_LABEL, dayStatus } from './domain/types'
-import { createSession } from './domain/session'
+import { createSession, isTrainingNow } from './domain/session'
 import { weekKeyOf, trainingWeekdayOf, trainingDayKey } from './domain/week'
 import { onStretchReminderTap, cancelStretchReminder } from './platform/notify'
 import { TodayPage } from './ui/pages/TodayPage'
@@ -47,7 +47,7 @@ export default function App() {
   useEffect(() => {
     let detach: (() => void) | null = null
     void onStretchReminderTap((sessionId) => {
-      const target = data.sessions.find((s) => s.id === sessionId && s.status === 'active')
+      const target = data.sessions.find((s) => s.id === sessionId && isTrainingNow(s))
       if (!target) return
       void saveSession({ ...target, stretchRemindAt: null })
       setStack([{ name: 'today' }, { name: 'train', session: { ...target, stretchRemindAt: null } }])
@@ -85,6 +85,8 @@ export default function App() {
         s.status === 'active' &&
         s.dayPlanId !== day.id &&
         aliveDayIds.has(s.dayPlanId) &&
+        // 只点进去看了一眼、没点【开始】的不算占着这天
+        isTrainingNow(s) &&
         // 只有「今天开的」才算冲突；昨天的会话已经自动收尾了
         trainingDayKey(s.startedAt, data.settings.weekResetHour) === todayKey,
     )
@@ -224,7 +226,7 @@ export default function App() {
             const canStart = d.exercises.length > 0
             const running = data.sessions.some(
               (x) =>
-                x.status === 'active' &&
+                isTrainingNow(x) &&
                 x.dayPlanId === d.id &&
                 x.weekKey === weekKeyOf(new Date(), data.settings.weekResetHour),
             )

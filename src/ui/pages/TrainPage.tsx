@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session, Tag } from '../../domain/types'
 import { TAG_META } from '../../domain/types'
 import { announcementFor } from '../../domain/announce'
+import { earliestStart } from '../../domain/session'
 import {
   adjustRest,
   begin,
@@ -49,7 +50,7 @@ import { pushBackHandler } from '../../platform/backButton'
 const DONE_GUARD_MS = 300
 
 export function TrainPage({ session, onExit }: { session: Session; onExit: (finished: boolean) => void }) {
-  const { data, saveSession, showToast, gifUrl, recoverAsset } = useApp()
+  const { data, saveSession, discardSession, showToast, gifUrl, recoverAsset } = useApp()
   const settings = data.settings
   const gifMode = settings.personalization.gifMode && !!gifUrl
 
@@ -220,6 +221,9 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
 
     const next: Session = {
       ...session,
+      // 起点对齐到第一组真正开始：只选中了某天、隔很久才点【开始】的话，
+      // 用进来那一刻会把干等的时间算进训练时长
+      startedAt: earliestStart(records) ?? session.startedAt,
       status: finished ? 'finished' : 'active',
       endedAt: finished ? state.endedAt ?? Date.now() : null,
       records,
@@ -469,10 +473,19 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     setExitConfirm(true)
   }
 
+  /** 点过【开始】没有：没点过就只是「进来看了看」，不该留下会话 */
+  const hasBegunNow = () => state.exercises.some((ex) => ex.setStartedAt.some((t) => t != null))
+
+  /** 统一的离场：没真正开练的会话直接丢掉，别让它变成「训练中」 */
+  const leave = (finished: boolean) => {
+    if (!finished && !hasBegunNow()) void discardSession(session.id)
+    onExit(finished)
+  }
+
   const confirmExit = () => {
     haptics.stop()
     setExitConfirm(false)
-    onExit(false)
+    leave(false)
   }
 
   /** 训练段结束、先休息一会儿再拉伸 */
@@ -484,7 +497,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     const records = toRecords(stateRef.current, session.id)
     void saveSession({ ...session, records, stretchRemindAt: at }).then(() => {
       void scheduleStretchReminder(at, session.id, m)
-      onExit(false)
+      leave(false)
     })
   }
 
@@ -501,7 +514,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
       records,
       runtime: null,
     }
-    void saveSession(next).then(() => onExit(true))
+    void saveSession(next).then(() => leave(true))
   }
 
   /* 浮层统一挂在最外层：阶段切换（比如休息到点）时弹窗不会被卸载 */
@@ -575,7 +588,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
             onClick={() => {
               setRestPicker(false)
               haptics.stop()
-              onExit(false)
+              leave(false)
             }}
           >
             直接退出，不提醒
@@ -659,7 +672,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
             )}
           </div>
         </div>
-        <button className="btn primary" onClick={() => onExit(true)}>
+        <button className="btn primary" onClick={() => leave(true)}>
           返回今日
         </button>
         {overlays}
@@ -843,7 +856,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
       <div className="train">
         <div className="empty">
           <p>这次训练没有可执行的动作。</p>
-          <button className="btn secondary" onClick={() => onExit(false)}>
+          <button className="btn secondary" onClick={() => leave(false)}>
             返回
           </button>
         </div>

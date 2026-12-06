@@ -7,6 +7,8 @@ import { announcementFor, speechCues } from '../announce'
 import { isNewer } from '../../platform/update'
 import { weekKeyOf, trainingWeekdayOf, nextResetAt, trainingDayKey } from '../week'
 import { dayStatus } from '../types'
+import { hasBegun, isTrainingNow, sessionDurationMin } from '../session'
+import { sessionMinutes } from '../stats'
 import {
   begin,
   completeSet,
@@ -871,5 +873,57 @@ describe('dayStatus：三个列表共用同一套判断', () => {
   it('没有这一天 → rest', () => {
     expect(dayStatus(undefined)).toBe('rest')
     expect(dayStatus(null)).toBe('rest')
+  })
+})
+
+describe('未实际开始不算训练中', () => {
+  const mkSession = (startedAtList: Array<number | null>, startedAt = 1000) =>
+    ({
+      id: 's1',
+      planId: 'p',
+      dayPlanId: 'd1',
+      weekKey: 'w',
+      startedAt,
+      endedAt: null,
+      status: 'active' as const,
+      transitionRestSec: 60,
+      snapshot: {} as never,
+      records: startedAtList.map((t, i) => ({
+        id: 'r' + i,
+        sessionId: 's1',
+        exerciseId: 'e1',
+        setIndex: i,
+        status: t == null ? ('pending' as const) : ('done' as const),
+        startedAt: t,
+        completedAt: null,
+        plannedDurationSec: null,
+        extraSec: 0,
+        usedSubstitute: null,
+      })),
+      runtime: null,
+    }) as never
+
+  it('进了训练页但一组都没开始 → hasBegun=false, 不算训练中', () => {
+    const s = mkSession([null, null, null])
+    expect(hasBegun(s)).toBe(false)
+    expect(isTrainingNow(s)).toBe(false)
+  })
+
+  it('点过【开始】→ 算训练中', () => {
+    const s = mkSession([5000, null, null])
+    expect(hasBegun(s)).toBe(true)
+    expect(isTrainingNow(s)).toBe(true)
+  })
+
+  it('已结束的会话即使开始过也不算训练中', () => {
+    const s = { ...(mkSession([5000]) as object), status: 'finished' } as never
+    expect(isTrainingNow(s)).toBe(false)
+  })
+
+  it('时长从第一组真正开始算，不含选完天干等的时间', () => {
+    // 1000 选中，60000 才点开始，180000 结束 → 2 分钟，不是 3 分钟
+    const s = { ...(mkSession([60000], 1000) as object), endedAt: 180000 } as never
+    expect(sessionDurationMin(s)).toBe(2)
+    expect(sessionMinutes(s)).toBe(2)
   })
 })

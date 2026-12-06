@@ -7,6 +7,7 @@ import { DEFAULT_SETTINGS, emptyPlan } from '../domain/types'
 import { uid } from '../import/raw'
 import { applyBackgroundImage, applyTheme } from '../theme/theme'
 import { trainingDayKey } from '../domain/week'
+import { hasBegun, isTrainingNow } from '../domain/session'
 import { forceGifLoop } from '../platform/gifLoop'
 import { setSoundVolume } from '../platform/sound'
 import { buildBackup, backupFilename, parseBackup, mergeBackup } from './transfer'
@@ -48,6 +49,8 @@ interface AppContextValue {
   updateSettings: (patch: Partial<Settings>) => Promise<void>
   updatePersonalization: (patch: Partial<Personalization>) => Promise<void>
   saveSession: (session: Session) => Promise<void>
+  /** 丢掉一条会话（未开练就退出时用） */
+  discardSession: (id: string) => Promise<void>
   activeSessionFor: (dayPlanId: string, weekKey: string) => Session | undefined
   /** 自定义底图 / 训练 GIF 的 object URL */
   bgUrl: string | null
@@ -85,6 +88,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const toastTimer = useRef<number | null>(null)
   const dataRef = useRef(data)
   dataRef.current = data
+  /** 已丢弃的会话 id，挡住迟到的异步写回 */
+  const discardedRef = useRef<Set<string>>(new Set())
 
   const refresh = useCallback(async () => {
     const next = await loadAll()
@@ -273,9 +278,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!stale.length) return null
 
     const ids = new Set(stale.map((s) => s.id))
-    const sessions = cur.sessions.map((s) =>
-      ids.has(s.id) ? { ...s, status: 'finished' as const, endedAt: now, runtime: null } : s,
-    )
+    // 跨天还没点过【开始】的会话直接丢掉，别在历史里留一条 0 组的空记录
+    const drop = new Set(stale.filter((s) => !hasBegun(s)).map((s) => s.id))
+    const sessions = cur.sessions
+      .filter((s) => !drop.has(s.id))
+      .map((s) => (ids.has(s.id) ? { ...s, status: 'finished' as const, endedAt: now, runtime: null } : s))
     await storage.saveSessions(sessions)
     setData((d) => (d ? { ...d, sessions } : d))
     return sessions
@@ -480,6 +487,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [reapplyAssets])
 
   const saveSession = useCallback(async (session: Session) => {
+    // 已经被丢掉（未开练就退出）的会话，迟到的写回一律不认
+    if (discardedRef.current.has(session.id)) return
     const current = dataRef.current
     const exists = current.sessions.some((s) => s.id === session.id)
     const sessions = exists
@@ -489,10 +498,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setData({ ...current, sessions })
   }, [])
 
+  /**
+   * 丢掉一条会话。
+   * 用在「进了训练页但没点【开始】就退出」的场景：这种会话不该留痕，
+   * 更不该让今日页显示「继续训练」、或者挡住别的天。
+   */
+  const discardSession = useCallback(async (id: string) => {
+    // 训练页在挂载/状态变化时会异步写回会话，和这里的删除是两条并发的写。
+    // 用墓碑集合挡住迟到的写入，否则删掉的会话会被「复活」。
+    discardedRef.current.add(id)
+    const current = dataRef.current
+    const sessions = current.sessions.filter((s) => s.id !== id)
+    await storage.saveSessions(sessions)
+    setData({ ...current, sessions })
+  }, [])
+
   const activeSessionFor = useCallback(
     (dayPlanId: string, weekKey: string) =>
       dataRef.current.sessions
-        .filter((s) => s.dayPlanId === dayPlanId && s.weekKey === weekKey && s.status === 'active')
+        // 只是点进去没开练的不算「进行中」，否则会显示「继续训练」
+        .filter((s) => s.dayPlanId === dayPlanId && s.weekKey === weekKey && isTrainingNow(s))
         .sort((a, b) => b.startedAt - a.startedAt)[0],
     [],
   )
@@ -515,6 +540,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updateSettings,
       updatePersonalization,
       saveSession,
+      discardSession,
       activeSessionFor,
       bgUrl,
       gifUrl,
@@ -542,6 +568,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updateSettings,
       updatePersonalization,
       saveSession,
+      discardSession,
       activeSessionFor,
       bgUrl,
       gifUrl,
