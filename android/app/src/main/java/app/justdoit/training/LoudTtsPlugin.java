@@ -31,8 +31,19 @@ public class LoudTtsPlugin extends Plugin {
     private TextToSpeech tts;
     private boolean ready = false;
     private boolean failed = false;
-    private PluginCall pendingCall;
-    private String pendingFile;
+
+    /**
+     * 合成请求队列。
+     *
+     * 之前是「上一次没结束就直接 reject」，但预热 3-2-1 报数时会连发三段，
+     * 第二段起就被拒，JS 只好退回系统 TTS —— 那正是小声的那条路径。
+     * 改成排队串行处理，每段都能拿到大音量版本。
+     */
+    private final java.util.ArrayDeque<PluginCall> queue = new java.util.ArrayDeque<>();
+    private PluginCall current;
+    private String currentFile;
+
+    private static final int MAX_QUEUE = 6;
 
     @Override
     public void load() {
@@ -58,7 +69,7 @@ public class LoudTtsPlugin extends Plugin {
 
                 @Override
                 public void onError(String utteranceId) {
-                    failPending("合成失败");
+                    failCurrent("合成失败");
                 }
             });
         });
@@ -74,16 +85,27 @@ public class LoudTtsPlugin extends Plugin {
             call.reject("语音引擎还在初始化");
             return;
         }
-        if (pendingCall != null) {
-            call.reject("上一次合成还没结束");
-            return;
-        }
-
         String text = call.getString("text", "");
         if (text == null || text.trim().isEmpty()) {
             call.reject("文本为空");
             return;
         }
+        // 队列太长说明播报已经堆了，新请求直接放弃，别让它越拖越晚
+        if (queue.size() >= MAX_QUEUE) {
+            call.reject("合成队列已满");
+            return;
+        }
+        queue.add(call);
+        pump();
+    }
+
+    /** 取队首开工；同一时刻只跑一个合成，因为 tts 的音色/语速是全局状态 */
+    private void pump() {
+        if (current != null || failed || !ready) return;
+        PluginCall call = queue.poll();
+        if (call == null) return;
+
+        String text = call.getString("text", "");
         float rate = call.getFloat("rate", 1.0f);
         String voiceName = call.getString("voice", null);
 
@@ -99,8 +121,8 @@ public class LoudTtsPlugin extends Plugin {
 
         try {
             File out = new File(getContext().getCacheDir(), "tts_" + System.currentTimeMillis() + ".wav");
-            pendingFile = out.getAbsolutePath();
-            pendingCall = call;
+            currentFile = out.getAbsolutePath();
+            current = call;
 
             android.os.Bundle params = new android.os.Bundle();
             params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
@@ -109,55 +131,67 @@ public class LoudTtsPlugin extends Plugin {
 
             int r = tts.synthesizeToFile(text, params, out, "loudtts");
             if (r != TextToSpeech.SUCCESS) {
-                failPending("发起合成失败");
+                failCurrent("发起合成失败");
             }
         } catch (Exception e) {
-            failPending(e.getMessage() == null ? "异常" : e.getMessage());
+            failCurrent(e.getMessage() == null ? "异常" : e.getMessage());
         }
     }
 
-    /** 合成完成：读文件转 base64 回给 JS */
+    /** 合成完成：读文件转 base64 回给 JS，然后接着处理下一段 */
     private void finishPending() {
         new Handler(Looper.getMainLooper()).post(() -> {
-            PluginCall call = pendingCall;
-            String path = pendingFile;
-            pendingCall = null;
-            pendingFile = null;
-            if (call == null || path == null) return;
+            PluginCall call = current;
+            String path = currentFile;
+            current = null;
+            currentFile = null;
 
-            File f = new File(path);
-            try (FileInputStream in = new FileInputStream(f)) {
-                byte[] data = new byte[(int) f.length()];
-                int read = 0;
-                while (read < data.length) {
-                    int n = in.read(data, read, data.length - read);
-                    if (n <= 0) break;
-                    read += n;
+            if (call != null && path != null) {
+                File f = new File(path);
+                try (FileInputStream in = new FileInputStream(f)) {
+                    byte[] data = new byte[(int) f.length()];
+                    int read = 0;
+                    while (read < data.length) {
+                        int n = in.read(data, read, data.length - read);
+                        if (n <= 0) break;
+                        read += n;
+                    }
+                    JSObject ret = new JSObject();
+                    ret.put("base64", Base64.encodeToString(data, Base64.NO_WRAP));
+                    call.resolve(ret);
+                } catch (IOException e) {
+                    call.reject("读取合成文件失败");
+                } finally {
+                    // 文件只在这一次用，立刻删掉，别占缓存
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
                 }
-                JSObject ret = new JSObject();
-                ret.put("base64", Base64.encodeToString(data, Base64.NO_WRAP));
-                call.resolve(ret);
-            } catch (IOException e) {
-                call.reject("读取合成文件失败");
-            } finally {
-                // 文件只在这一次用，立刻删掉，别占缓存
-                //noinspection ResultOfMethodCallIgnored
-                f.delete();
             }
+            pump();
         });
     }
 
-    private void failPending(String reason) {
+    private void failCurrent(String reason) {
         new Handler(Looper.getMainLooper()).post(() -> {
-            PluginCall call = pendingCall;
-            pendingCall = null;
-            pendingFile = null;
+            PluginCall call = current;
+            current = null;
+            currentFile = null;
             if (call != null) call.reject(reason);
+            pump();
         });
     }
 
     @Override
     protected void handleOnDestroy() {
+        // 队列里等着的请求不能就这么悬着，否则 JS 侧的 await 永远不返回
+        PluginCall waiting;
+        while ((waiting = queue.poll()) != null) {
+            waiting.reject("插件已销毁");
+        }
+        if (current != null) {
+            current.reject("插件已销毁");
+            current = null;
+        }
         if (tts != null) {
             tts.stop();
             tts.shutdown();

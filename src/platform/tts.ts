@@ -10,7 +10,7 @@
  * "TextToSpeech.then() is not implemented"。必须用对象包一层。
  */
 
-import { playBuffer, audioContext } from './sound'
+import { playSpeech, audioContext, normalizeBuffer } from './sound'
 
 let lastText = ''
 let lastAt = 0
@@ -166,8 +166,9 @@ export async function speak(
  * 系统 TTS 的播放音量上限是 1.0，而提示音是数字放大 2 倍的，
  * 所以直接播报永远比提示音小一截。
  *
- * 这里改成：原生合成成 WAV → WebAudio 解码 → 走提示音同一条增益链播放。
- * 这样响度才真的「看齐」。合成失败时自动退回系统 TTS（小声一点，但能听见）。
+ * 这里改成：原生合成成 WAV → WebAudio 解码 → 峰值归一化 → 语音专用链路播放。
+ * 语音链路额外做了「低切 + 峰值压缩」，把 RMS 抬上来 ——
+ * 只调增益没用，因为语音的峰值因子有 20dB，能量密度天生比正弦提示音低 14dB。
  */
 const loudCache = new Map<string, AudioBuffer>()
 
@@ -178,18 +179,14 @@ function base64ToBuffer(b64: string): ArrayBuffer {
   return bytes.buffer
 }
 
-export async function speakLoud(
-  text: string,
-  opts: { rate?: number; voice?: string } = {},
-): Promise<boolean> {
-  const clean = text.trim()
-  if (!clean) return false
-  if (!isNative()) return speak(clean, opts)
-
+/** 合成并归一化一段语音，放进缓存。失败返回 null */
+async function loadLoud(
+  clean: string,
+  opts: { rate?: number; voice?: string },
+): Promise<AudioBuffer | null> {
   const key = `${clean}|${(opts.rate ?? 1).toFixed(2)}|${opts.voice ?? ''}`
   const hit = loudCache.get(key)
-  if (hit && playBuffer(hit)) return true
-
+  if (hit) return hit
   try {
     const { registerPlugin } = await import('@capacitor/core')
     const P = registerPlugin<any>('LoudTts')
@@ -199,14 +196,45 @@ export async function speakLoud(
       voice: opts.voice ?? '',
     })
     const ac = audioContext()
-    if (!ac || !base64) throw new Error('no audio context')
-    const audio = await ac.decodeAudioData(base64ToBuffer(base64))
+    if (!ac || !base64) return null
+    const audio = normalizeBuffer(await ac.decodeAudioData(base64ToBuffer(base64)))
     if (loudCache.size > 40) loudCache.clear()
     loudCache.set(key, audio)
-    return playBuffer(audio)
+    return audio
   } catch {
-    // 合成失败（引擎不支持写文件 / 网络音色等）→ 退回系统 TTS
-    return speak(clean, opts)
+    return null
+  }
+}
+
+export async function speakLoud(
+  text: string,
+  opts: { rate?: number; voice?: string } = {},
+): Promise<boolean> {
+  const clean = text.trim()
+  if (!clean) return false
+  if (!isNative()) return speak(clean, opts)
+
+  const audio = await loadLoud(clean, opts)
+  if (audio && playSpeech(audio)) return true
+  // 合成失败（引擎不支持写文件 / 网络音色等）→ 退回系统 TTS
+  return speak(clean, opts)
+}
+
+/**
+ * 预合成：把接下来要说的话提前合成好，避免到点时现合成导致延迟。
+ *
+ * 3-2-1 报数对时间很敏感，第一次播「三」时如果现合成，
+ * 通常会晚 200-500ms，听起来就是「三」落在了不该落的地方。
+ */
+export async function prewarmLoud(
+  texts: string[],
+  opts: { rate?: number; voice?: string } = {},
+): Promise<void> {
+  if (!isNative()) return
+  for (const t of texts) {
+    const clean = t.trim()
+    if (!clean) continue
+    await loadLoud(clean, opts)
   }
 }
 

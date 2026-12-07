@@ -9,7 +9,7 @@ import { applyBackgroundImage, applyTheme } from '../theme/theme'
 import { trainingDayKey } from '../domain/week'
 import { hasBegun, isTrainingNow } from '../domain/session'
 import { forceGifLoop } from '../platform/gifLoop'
-import { setSoundVolume } from '../platform/sound'
+import { setSoundVolume, setSpeechVolume } from '../platform/sound'
 import { buildBackup, backupFilename, parseBackup, mergeBackup } from './transfer'
 import { downloadBlob } from '../import/template'
 import { saveHint } from '../platform/saveFile'
@@ -130,6 +130,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setSoundVolume(data.settings.soundVolume)
   }, [data.settings.soundVolume])
+
+  /* 语音播报音量跟随设置（和提示音分开，因为两者响度特性不同） */
+  useEffect(() => {
+    setSpeechVolume(data.settings.ttsVolume)
+  }, [data.settings.ttsVolume])
 
   /* 主题 + 底图应用 */
   useEffect(() => {

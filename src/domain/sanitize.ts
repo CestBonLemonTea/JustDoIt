@@ -175,6 +175,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     soundVolume: clamp(Math.round(num(obj.soundVolume, 80)), 0, 100),
     ttsOn: obj.ttsOn !== false,
     ttsRate: clamp(num(obj.ttsRate, 1), 0.7, 1.3),
+    ttsVolume: clamp(Math.round(num(obj.ttsVolume, 70)), 0, 100),
     ttsCountdown: obj.ttsCountdown !== false,
     ttsVoice: typeof obj.ttsVoice === 'string' ? obj.ttsVoice : '',
     // 迁移：v1.1.x 的默认值是 6 点，把「日界」也带偏了。

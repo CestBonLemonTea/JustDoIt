@@ -29,6 +29,9 @@ import { toPlan } from '../../import/raw'
 import { progressOfSession } from '../progress'
 import { overallStats, streakDays, recentWeeks } from '../stats'
 import { sanitizePlan, sanitizeSession, sanitizeSettings } from '../sanitize'
+import { DEFAULT_SETTINGS } from '../types'
+import { gainForPeak } from '../../platform/sound'
+import { keepNotifyOnLeave } from '../machine'
 import { buildBackup, parseBackup, mergeBackup } from '../../data/transfer'
 
 describe('方案解析（附录 A.2）', () => {
@@ -925,5 +928,60 @@ describe('未实际开始不算训练中', () => {
     const s = { ...(mkSession([60000], 1000) as object), endedAt: 180000 } as never
     expect(sessionDurationMin(s)).toBe(2)
     expect(sessionMinutes(s)).toBe(2)
+  })
+})
+
+describe('语音峰值归一化', () => {
+  it('峰值不足时放大到 0.95', () => {
+    expect(gainForPeak(0.5)).toBeCloseTo(1.9, 2)
+    expect(gainForPeak(0.6)).toBeCloseTo(1.583, 2)
+  })
+  it('本来就够响的不再放大（避免削波）', () => {
+    expect(gainForPeak(0.95)).toBe(1)
+    expect(gainForPeak(1)).toBe(1)
+  })
+  it('放大倍数有上限，防止把噪声底抬起来', () => {
+    expect(gainForPeak(0.01)).toBe(8)
+  })
+  it('静音或非法值不动', () => {
+    expect(gainForPeak(0)).toBe(1)
+    expect(gainForPeak(NaN)).toBe(1)
+  })
+})
+
+describe('播报音量默认值', () => {
+  it('默认 65，比提示音默认 80 的映射更高（语音能量密度低，需要更多增益）', () => {
+    expect(DEFAULT_SETTINGS.ttsVolume).toBe(70)
+    expect(DEFAULT_SETTINGS.ttsVolume).toBeGreaterThan(0)
+  })
+  it('老数据缺 ttsVolume 时补默认值', () => {
+    const s = sanitizeSettings({ soundVolume: 80, ttsOn: true } as never)
+    expect(s.ttsVolume).toBe(70)
+  })
+  it('越界值被夹到 0-100', () => {
+    expect(sanitizeSettings({ ttsVolume: 999 } as never).ttsVolume).toBe(100)
+    expect(sanitizeSettings({ ttsVolume: -5 } as never).ttsVolume).toBe(0)
+  })
+})
+
+describe('休息中退出训练页，通知要留着', () => {
+  it('REST 阶段中途退出 → 保留通知（用户正靠它知道休息结束）', () => {
+    expect(keepNotifyOnLeave('REST', false)).toBe(true)
+  })
+  it('过渡休息退出 → 保留', () => {
+    expect(keepNotifyOnLeave('TRANSITION_REST', false)).toBe(true)
+  })
+  it('训练组内退出 → 撤掉（人都不练了，本组到点没意义）', () => {
+    expect(keepNotifyOnLeave('SET_ACTIVE', false)).toBe(false)
+    expect(keepNotifyOnLeave('SET_TIMING', false)).toBe(false)
+    expect(keepNotifyOnLeave('SET_TIMEUP', false)).toBe(false)
+  })
+  it('结束训练 → 一律撤掉', () => {
+    expect(keepNotifyOnLeave('REST', true)).toBe(false)
+    expect(keepNotifyOnLeave('SESSION_DONE', true)).toBe(false)
+  })
+  it('准备阶段退出 → 撤掉', () => {
+    expect(keepNotifyOnLeave('SET_READY', false)).toBe(false)
+    expect(keepNotifyOnLeave('SET_LEADIN', false)).toBe(false)
   })
 })

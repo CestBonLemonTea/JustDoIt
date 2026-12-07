@@ -195,6 +195,14 @@ export interface CountdownNotice {
   body: string
 }
 
+/**
+ * 排一条倒计时提醒。
+ *
+ * 倒计时（id=1001）走原生的 setAlarmClock：国产 ROM 会把
+ * setExactAndAllowWhileIdle 推迟几十秒，只有 setAlarmClock 被系统当成
+ * 「用户可见闹钟」而不会被推迟，App 被杀也能触发。
+ * 拉伸提醒（另一个 id）没有这种强时效要求，继续用 LocalNotifications。
+ */
 async function schedule(id: number, notice: CountdownNotice, extra?: Record<string, unknown>): Promise<ScheduleResult> {
   if (!isNative()) return { ok: false, reason: 'web' }
 
@@ -204,6 +212,48 @@ async function schedule(id: number, notice: CountdownNotice, extra?: Record<stri
     return { ok: false, reason: 'no-permission' }
   }
 
+  // 先判断再取消：时间太近时如果先 cancel 再 return，会把已经排好的那条白毁掉
+  if (notice.at <= Date.now() + 800) {
+    pushTrace('schedule', `id=${id} 跳过：时间太近（${hhmmss(notice.at)}）`)
+    return { ok: false, reason: 'not-scheduled', detail: '时间太近' }
+  }
+
+  if (id === NOTIFY_ID) return scheduleExactAlarm(notice)
+  return scheduleViaLN(id, notice, extra)
+}
+
+async function getExactAlarm() {
+  const { registerPlugin } = await import('@capacitor/core')
+  return registerPlugin<any>('ExactAlarm')
+}
+
+/**
+ * 用原生 setAlarmClock 排。这是「后台到点必须响」的唯一可靠手段：
+ * - setExactAndAllowWhileIdle 会被国产 ROM 推迟（实测 51 秒仍未投递）
+ * - setAlarmClock 被系统登记为用户可见闹钟，Doze / App Standby 都不推迟
+ * - 闹钟触发的是广播，App 被杀也能收到
+ *
+ * 失败时自动退回 LocalNotifications，至少不会「什么都不排」。
+ */
+async function scheduleExactAlarm(notice: CountdownNotice): Promise<ScheduleResult> {
+  try {
+    const P = await getExactAlarm()
+    const r = await P.set({ at: notice.at, title: notice.title, body: notice.body })
+    lastScheduledAt = notice.at
+    pushTrace('schedule', `id=${NOTIFY_ID} at=${hhmmss(notice.at)} 闹钟已排 exact=${r?.exact}`)
+    return { ok: true }
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    pushTrace('schedule', `id=${NOTIFY_ID} 闹钟失败：${msg} → 退回 LocalNotifications`)
+    return scheduleViaLN(NOTIFY_ID, notice)
+  }
+}
+
+async function scheduleViaLN(
+  id: number,
+  notice: CountdownNotice,
+  extra?: Record<string, unknown>,
+): Promise<ScheduleResult> {
   /**
    * 精确闹钟未授权时**不再放弃排期**。
    * 插件内部会检测 canScheduleExactAlarms()，没权限就退化成 setAndAllowWhileIdle——
@@ -215,11 +265,6 @@ async function schedule(id: number, notice: CountdownNotice, extra?: Record<stri
   try {
     const { LN } = await getLN()
     await ensureChannel(LN)
-    // 先判断再取消：时间太近时如果先 cancel 再 return，会把已经排好的那条白毁掉
-    if (notice.at <= Date.now() + 800) {
-      pushTrace('schedule', `id=${id} 跳过：时间太近（${hhmmss(notice.at)}）`)
-      return { ok: false, reason: 'not-scheduled', detail: '时间太近' }
-    }
     await LN.cancel({ notifications: [{ id }] }).catch(() => {})
 
     lastScheduledAt = notice.at
@@ -254,7 +299,9 @@ async function schedule(id: number, notice: CountdownNotice, extra?: Record<stri
 
 /** 安排一条到点通知；会先撤掉上一条，保证同一时刻只有一条 */
 export async function scheduleCountdown(notice: CountdownNotice): Promise<ScheduleResult> {
-  return schedule(NOTIFY_ID, notice)
+  const r = await schedule(NOTIFY_ID, notice)
+  if (r.ok) armFallback(notice)
+  return r
 }
 
 /** 训练段结束后的拉伸提醒（15/20/30 分钟或自定义） */
@@ -270,7 +317,52 @@ export async function scheduleStretchReminder(
   )
 }
 
+/**
+ * 兜底投递：到点如果系统闹钟还没投递，就自己发一条。
+ *
+ * 为什么放在模块级而不是组件里：
+ * 训练页一旦卸载（退出、返回键、系统重建 WebView），组件里的定时器全没了，
+ * 而通知恰恰是「人已经离开屏幕」时唯一还能提醒到他的东西。
+ * 模块级定时器跟着 JS 上下文走，只要进程活着就能兜住。
+ *
+ * 三重保险，谁先到算谁的：
+ * 1. 系统精确闹钟（准点，最理想）
+ * 2. 这里的兜底（闹钟被 ROM 推迟时补上）
+ * 3. 训练页的 pushNow（后台到点、JS 还活着时立刻发）
+ * 每条投递前都查 isCountdownPending，已投递就跳过，不会响两次。
+ */
+let fallbackTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearFallback(): void {
+  if (fallbackTimer) {
+    clearTimeout(fallbackTimer)
+    fallbackTimer = null
+  }
+}
+
+function armFallback(notice: CountdownNotice): void {
+  clearFallback()
+  const delay = notice.at - Date.now() + 700 // 给系统闹钟 700ms 的先行机会
+  if (delay <= 0 || delay > 2 * 60 * 60 * 1000) return
+  fallbackTimer = setTimeout(() => {
+    fallbackTimer = null
+    void (async () => {
+      try {
+        if (await isCountdownPending()) {
+          await cancelCountdown('兜底：闹钟还没投递，改由 JS 发')
+          await postCountdownNow(notice.title, notice.body, false)
+        } else {
+          pushTrace('post', '兜底跳过：系统闹钟已投递')
+        }
+      } catch {
+        /* noop */
+      }
+    })()
+  }, delay)
+}
+
 async function cancelById(id: number): Promise<void> {
+  if (id === NOTIFY_ID) clearFallback()
   if (!isNative()) return
   try {
     const { LN } = await getLN()
@@ -306,20 +398,26 @@ export async function postCountdownNow(
   }
 }
 
-/** 这条倒计时通知是否还排在系统队列里（false = 已经投递或已被取消） */
+/**
+ * 这条倒计时提醒是否还没弹出来（false = 通知栏里已经有了）。
+ *
+ * 注意语义变了：以前查的是「LocalNotifications 队列里还有没有」，
+ * 现在倒计时改走原生闹钟，AlarmManager 没有查询接口，
+ * 所以改成看「通知栏里有没有」—— 对调用方要判断的事情（要不要补发）完全够用。
+ */
 export async function isCountdownPending(): Promise<boolean> {
   if (!isNative()) return false
   try {
-    const { LN } = await getLN()
-    const pending = await LN.getPending()
-    return pending.notifications.some((n: any) => n.id === NOTIFY_ID)
+    const P = await getExactAlarm()
+    const { shown } = await P.isShown()
+    return !shown
   } catch {
     return false
   }
 }
 
 /**
- * 只撤销「还在队列里、尚未投递」的通知。
+ * 只撤销「还没弹出来」的通知。
  *
  * 回前台时如果无条件 cancel，会把已经弹出来的那条从通知栏删掉 ——
  * 表现就是「听到铃声，拿起手机一看，通知没了」。
@@ -327,14 +425,14 @@ export async function isCountdownPending(): Promise<boolean> {
 export async function cancelIfPending(why = ''): Promise<void> {
   if (!isNative()) return
   try {
-    const { LN } = await getLN()
-    const pending = await LN.getPending()
-    const still = pending.notifications.some((n: any) => n.id === NOTIFY_ID)
-    if (!still) {
+    const P = await getExactAlarm()
+    const { shown } = await P.isShown()
+    if (shown) {
       pushTrace('cancel', `id=${NOTIFY_ID} 跳过（已投递，留在通知栏） ${why}`)
       return
     }
-    await LN.cancel({ notifications: [{ id: NOTIFY_ID }] })
+    await P.cancel()
+    clearFallback()
     pushTrace('cancel', `id=${NOTIFY_ID} ${why}`)
   } catch {
     /* noop */
@@ -343,7 +441,15 @@ export async function cancelIfPending(why = ''): Promise<void> {
 
 export async function cancelCountdown(why = ''): Promise<void> {
   pushTrace('cancel', `id=${NOTIFY_ID} ${why}`)
-  await cancelById(NOTIFY_ID)
+  clearFallback()
+  if (!isNative()) return
+  try {
+    const P = await getExactAlarm()
+    await P.cancel()
+  } catch {
+    // 插件不可用时退回旧路径，至少把 LocalNotifications 那条也清掉
+    await cancelById(NOTIFY_ID)
+  }
 }
 
 export async function cancelStretchReminder(): Promise<void> {

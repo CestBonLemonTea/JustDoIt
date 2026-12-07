@@ -9,7 +9,7 @@ import { countExercises } from '../../import/raw'
 import { trainingWeekdayOf } from '../../domain/week'
 import { SOUND_STYLES, previewSound } from '../../platform/sound'
 import { diagnoseNotifications, sendTestNotification, openExactAlarmSetting } from '../../platform/notify'
-import { probeTts, speak, openTtsInstall, listZhVoices, type VoiceInfo } from '../../platform/tts'
+import { probeTts, speak, speakLoud, openTtsInstall, listZhVoices, type VoiceInfo } from '../../platform/tts'
 import { WEEKDAY_LABEL } from '../../domain/types'
 import { APP_VERSION, APP_VERSION_LABEL } from '../../version'
 import { checkUpdate, openDownloadPage, type UpdateInfo } from '../../platform/update'
@@ -334,7 +334,7 @@ export function SettingsPage({
                   showToast('系统语音引擎不支持中文，试试下面的「安装语音引擎」')
                   return
                 }
-                const ok = await speak('深蹲，第 2 组，10 次。休息 60 秒', {
+                const ok = await speakLoud('深蹲，第 2 组，10 次。休息 60 秒', {
                   rate: s.ttsRate,
                   voice: s.ttsVoice || undefined,
                 })
@@ -355,6 +355,17 @@ export function SettingsPage({
             step={5}
             suffix="%"
             onChange={(v) => void updateSettings({ ttsRate: v / 100 })}
+          />
+          <div style={{ marginTop: 2 }}>
+            <div className="label" style={{ fontSize: 13 }}>播报音量</div>
+            <div className="desc">
+              和提示音分开调。默认就比提示音高，嫌小声可以直接拉满
+            </div>
+          </div>
+          <Slider
+            value={s.ttsVolume}
+            min={0}
+            onChange={(v) => void updateSettings({ ttsVolume: v })}
           />
           {tts && !tts.zh && (
             <button className="link-inline" onClick={() => void openTtsInstall()}>

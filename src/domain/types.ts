@@ -109,6 +109,8 @@ export interface Settings {
   ttsOn: boolean
   /** 播报语速 0.7–1.3，默认 1 */
   ttsRate: number
+  /** 播报音量 0-100，默认 65（映射到 0.5–5.0 倍增益） */
+  ttsVolume: number
   /** 最后 3 秒用语音报数（三、二、一） */
   ttsCountdown: boolean
   /** 选中的音色（系统引擎的 voiceURI），空字符串 = 引擎默认 */
@@ -186,6 +188,7 @@ export const DEFAULT_SETTINGS: Settings = {
   soundVolume: 80,
   ttsOn: true,
   ttsRate: 1,
+  ttsVolume: 70,
   ttsCountdown: true,
   ttsVoice: '',
   weekResetHour: 0,

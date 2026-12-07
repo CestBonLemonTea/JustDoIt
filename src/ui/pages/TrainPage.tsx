@@ -23,6 +23,7 @@ import {
   skipRest,
   skipSet,
   skippedSets,
+  keepNotifyOnLeave,
   switchSubstitute,
   tick,
   timingRemainingMs,
@@ -44,7 +45,7 @@ import {
   postCountdownNow,
   isCountdownPending,
 } from '../../platform/notify'
-import { speak, speakLoud, stopTts } from '../../platform/tts'
+import { speakLoud, prewarmLoud, stopTts } from '../../platform/tts'
 import { pushBackHandler } from '../../platform/backButton'
 
 const DONE_GUARD_MS = 300
@@ -331,6 +332,15 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   /* 离开训练页时闭嘴，别让上一页的话飘到别处 */
   useEffect(() => () => void stopTts(), [])
 
+  /* 预热 3-2-1 报数：到点现合成会晚 200-500ms，报数就落在错误的秒上 */
+  useEffect(() => {
+    if (!settings.ttsOn || !settings.ttsCountdown) return
+    void prewarmLoud(['三', '二', '一'], {
+      rate: 1.15,
+      voice: settings.ttsVoice || undefined,
+    })
+  }, [settings.ttsOn, settings.ttsCountdown, settings.ttsVoice])
+
   /* 切后台时补排一次，回前台时撤掉（前台有 App 内声音兜底） */
   useEffect(() => {
     const handle = (active: boolean) => {
@@ -369,8 +379,14 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     }
   }, [])
 
-  /* 退出训练时清掉待发通知（已投递的留着，别让用户回头看不到） */
-  useEffect(() => () => void cancelIfPending('离开训练页'), [])
+  /**
+   * 注意：这里刻意不在卸载时撤销通知。
+   *
+   * 之前有一行 `useEffect(() => () => cancelIfPending('离开训练页'), [])`，
+   * 结果任何导致组件卸载的原因（主动退出、返回键、系统重建 WebView）
+   * 都会把已经排好的「休息结束」通知一起撤掉 —— 用户就再也等不到那声铃。
+   * 现在改成在 leave() 里按阶段决定，卸载本身不再碰通知。
+   */
   const total = totalSets(state)
   const done = doneSets(state)
   const skipped = skippedSets(state)
@@ -416,7 +432,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
       if (cfg.soundOn) playTick(cfg.soundStyle)
       // 语音报数只报最后 3 秒；准备倒计时只有 3 秒，报数会立刻打断刚念的动作名，跳过
       if (sec <= 3 && wantVoice && s.phase !== 'SET_LEADIN') {
-        void speak(['一', '二', '三'][sec - 1] ?? String(sec), { rate: 1.15, voice: cfg.ttsVoice || undefined })
+        void speakLoud(['一', '二', '三'][sec - 1] ?? String(sec), { rate: 1.15, voice: cfg.ttsVoice || undefined })
       }
     }
   }
@@ -479,6 +495,16 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   /** 统一的离场：没真正开练的会话直接丢掉，别让它变成「训练中」 */
   const leave = (finished: boolean) => {
     if (!finished && !hasBegunNow()) void discardSession(session.id)
+    /**
+     * 退出训练页时要不要撤掉待发的通知？
+     *
+     * 休息中退出 —— 留着。用户退出去看视频、干别的，正是靠这条通知知道休息结束了。
+     * 之前是无条件撤销，于是「休息 90 秒，最后只听到语音，通知没响」。
+     * 其他阶段退出 —— 撤掉。那是「本组到点」的提醒，人都不练了没意义。
+     */
+    if (!keepNotifyOnLeave(stateRef.current.phase, finished)) {
+      void cancelIfPending('退出训练')
+    }
     onExit(finished)
   }
 

@@ -568,3 +568,15 @@ export function formatClock(ms: number): string {
 export function formatMMSS(ms: number): string {
   return formatClock(ms)
 }
+
+/**
+ * 退出训练页时，要不要保留已经排好的「到点通知」？
+ *
+ * 休息中退出 → 保留。用户退出去看视频/干别的，正是靠这条通知知道休息结束。
+ *   之前无条件撤销，结果「休息 90 秒，最后只听到语音，通知没响」。
+ * 其他阶段退出 → 撤掉。那是「本组到点」的提醒，人都不练了没意义。
+ */
+export function keepNotifyOnLeave(phase: Phase, finished: boolean): boolean {
+  if (finished) return false
+  return phase === 'REST' || phase === 'TRANSITION_REST'
+}
