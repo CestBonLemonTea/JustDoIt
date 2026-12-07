@@ -81,13 +81,17 @@ await page.waitForTimeout(700)
 const todayTxt = await page.locator('body').innerText()
 log(`[今日页] ${todayTxt.split('\n').filter(Boolean).slice(0, 5).join(' | ')}`)
 
-// 把周一设成训练日但清空动作 → 今日页应显示「训练日还没有动作」
+// 把「今天」设成训练日但清空动作 → 今日页应显示「训练日还没有动作」
+// 注意不能硬编码周一：脚本可能跨过午夜，那时「今天」已经是周二了
 await page.evaluate(async () => {
   const s = await import('/src/data/storage.ts')
+  const wk = await import('/src/domain/week.ts')
   const all = await s.loadAll()
   const plan = all.plan
-  const d = plan.days.find((x) => x.weekday === 1)
+  const today = wk.trainingWeekdayOf(new Date(), all.settings.weekResetHour)
+  const d = plan.days.find((x) => x.weekday === today)
   d.isRestDay = false
+  d.title = '训练日'
   d.exercises = []
   await s.storage.savePlans(all.plans.map((p) => (p.id === plan.id ? plan : p)), plan.id)
   await s.storage.savePlan(plan)
