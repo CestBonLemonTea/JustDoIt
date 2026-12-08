@@ -767,7 +767,7 @@ describe('语音播报：换动作时念要领', () => {
     expect(speechCues('   \n  ')).toBe('')
   })
 
-  it('只有训练动作才念要领', () => {
+  it('热身 / 训练 / 拉伸 都念要领', () => {
     const ex = {
       name: '深蹲',
       tag: '训练' as const,
@@ -784,10 +784,54 @@ describe('语音播报：换动作时念要领', () => {
       '休息 30 秒，下一个：深蹲。要领：收紧核心。膝盖不超过脚尖',
     )
 
-    // 拉伸动作不念要领
-    const stretch = { ...ex, name: '胸部拉伸', tag: '拉伸' as const }
+    // 拉伸动作同样念
+    const stretch = { ...ex, name: '胸部拉伸', tag: '拉伸' as const, cues: '肩胛下沉\n不要憋气' }
     const s2 = { ...state, exercises: [stretch] } as any
-    expect(announcementFor('SET_TIMEUP', s2)).toBe('休息 30 秒，下一个：胸部拉伸')
+    expect(announcementFor('SET_TIMEUP', s2)).toBe(
+      '休息 30 秒，下一个：胸部拉伸。要领：肩胛下沉。不要憋气',
+    )
+
+    // 热身动作同样念
+    const warm = { ...ex, name: '开合跳', tag: '热身' as const, cues: '前脚掌落地' }
+    const s3 = { ...state, exercises: [warm] } as any
+    expect(announcementFor('SET_TIMEUP', s3)).toBe('休息 30 秒，下一个：开合跳。要领：前脚掌落地')
+  })
+
+  it('进入动作第一组时也补念要领（首个动作前面没有过渡休息）', () => {
+    const ex = {
+      name: '肩部环绕',
+      tag: '热身' as const,
+      cues: '幅度由小到大\n不要耸肩',
+      metric: 'duration' as const,
+      value: 30,
+      unitLabel: '秒',
+      perSide: false,
+    }
+    const base = {
+      exercises: [ex],
+      exIndex: 0,
+      restTotalMs: 0,
+    }
+
+    // 准备阶段进来（leadIn > 0）
+    expect(announcementFor('SET_READY', { ...base, phase: 'SET_LEADIN', setIndex: 0 } as any)).toBe(
+      '肩部环绕，第 1 组，30秒。要领：幅度由小到大。不要耸肩',
+    )
+
+    // 准备设为 0，直接进 SET_ACTIVE
+    expect(announcementFor('SET_READY', { ...base, phase: 'SET_ACTIVE', setIndex: 0 } as any)).toBe(
+      '肩部环绕，第 1 组，30秒。要领：幅度由小到大。不要耸肩',
+    )
+
+    // 第 2 组不再重复念要领
+    expect(announcementFor('SET_READY', { ...base, phase: 'SET_LEADIN', setIndex: 1 } as any)).toBe(
+      '肩部环绕，第 2 组，30秒',
+    )
+
+    // 从过渡休息过来时已经念过，不重复
+    expect(
+      announcementFor('REST_ALARM', { ...base, phase: 'SET_ACTIVE', setIndex: 0 } as any),
+    ).toBe('肩部环绕，第 1 组，30秒')
   })
 
   it('要领为空时只报名字', () => {

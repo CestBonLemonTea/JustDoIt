@@ -15,6 +15,12 @@ export function speechCues(raw: string): string {
     .trim()
 }
 
+/** 「动作名，第 N 组，量」后面挂上要领（要领为空就原样返回） */
+function withCues(lead: string, cues: string): string {
+  const cue = speechCues(cues || '')
+  return cue ? `${lead}。要领：${cue}` : lead
+}
+
 /**
  * 由「阶段变化」推导要播报的那句话。
  *
@@ -38,10 +44,14 @@ export function announcementFor(prev: Phase, state: TrainState): string | null {
   switch (state.phase) {
     case 'SET_LEADIN':
       // 刚休息完进来时，REST_ALARM 已经报过「准备 XXX」，不重复
-      return prev === 'REST_ALARM' ? null : lead
+      if (prev === 'REST_ALARM') return null
+      // 每个动作的第一组补念要领；后续组不重复念
+      return state.setIndex === 0 ? withCues(lead, ex.cues) : lead
     case 'SET_ACTIVE':
       // 准备倒计时设为 0 会跳过 SET_LEADIN，这里补一句
-      return prev === 'SET_LEADIN' ? null : lead
+      if (prev === 'SET_LEADIN') return null
+      // 从过渡休息过来时，TRANSITION_REST 已经念过要领了
+      return prev === 'REST_ALARM' || state.setIndex !== 0 ? lead : withCues(lead, ex.cues)
     case 'SET_TIMING':
       // 计时动作：前面已经报过内容，这里只报「开始」
       return prev === 'SET_LEADIN' || prev === 'SET_ACTIVE' ? '开始' : null
@@ -53,12 +63,11 @@ export function announcementFor(prev: Phase, state: TrainState): string | null {
       const sec = Math.round((state.restTotalMs || 0) / 1000)
       const base = `休息 ${sec} 秒，下一个：${ex.name}`
       /**
-       * 只在「下一个是训练动作」时念要领：
-       * 热身 / 拉伸 本身就是过渡，念了反而啰嗦（用户明确要求不念拉伸）。
+       * 热身 / 拉伸 / 训练一视同仁，都念要领。
+       * 早先只念训练动作（怕热身拉伸啰嗦），但这两段恰恰最需要被提醒姿势，
+       * 用户后来也明确要求全开。
        */
-      if (ex.tag !== '训练') return base
-      const cue = speechCues(ex.cues || '')
-      return cue ? `${base}。要领：${cue}` : base
+      return withCues(base, ex.cues)
     }
     case 'REST_ALARM':
       return `休息结束，准备${ex.name}，第 ${setNo} 组`
