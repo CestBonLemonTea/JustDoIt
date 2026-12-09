@@ -1,6 +1,6 @@
 # JustDoIt · 训练记录器
 
-> 当前版本：**v1.13.2**（变更见 [CHANGELOG.md](./CHANGELOG.md)）
+> 当前版本：**v1.13.3**（变更见 [CHANGELOG.md](./CHANGELOG.md)）
 
 按《健身记录 APP 开发规划方案 v0.7》实现的 **M1 + M2 主体（Web 版）**。
 一套代码，两个产物：浏览器直接跑，加 Capacitor 壳就是 APK。
@@ -21,7 +21,7 @@ cd .. && npm run apk    # 产出 JustDoIt-debug_v<版本>.apk，并清理旧包
 npm install
 npm run dev      # http://127.0.0.1:5178
 npm run build    # 产物在 dist/，静态托管即可（手机浏览器直接访问）
-npm test         # 领域逻辑单测（127 例）
+npm test         # 领域逻辑单测（129 例）
 npm run test:e2e # 端到端测试（18 例：冒烟/正向/反向/异常）
 ```
 
@@ -241,6 +241,17 @@ restEndAt    = now + restSec * 1000       // 进入休息态时
 ### 今日临时休息
 `AppData.dayOffs` 存 `{ dayPlanId, weekKey }`，按周存所以下一周自动失效，不需要清理。
 只影响今日页与周计划的显示，**不改方案**；点「还是练一下」会顺带把标记撤掉。
+
+### 休息时长：过渡休息是下限，不是替换
+换动作时的休息 = `max(该动作的 restSec, 过渡休息)`。早先是直接用过渡休息，
+于是「组间 90s、过渡 60s」的动作做完最后一组只休 60s —— 恢复时间反而变短了。
+过渡休息现在的定位是「换动作时的最短休息」，只会加长不会缩短。
+轮转模式同理：站间用动作自己的休息，跨圈取较大值。
+
+### 按钮样式约定
+`primary` 58 / `secondary` 52 / `ghost` 48 是各自独立定的高度，混在一组里必然高低不齐。
+所以 `.btn-row` 和 `.modal-actions` 内统一 52px，层级靠颜色而不是高度区分：
+主操作 `primary`、取消/关闭 `secondary`、辅助 `ghost`、危险 `danger`。
 
 ### 后台通知：为什么必须先排闹钟再查权限
 「到点提醒」有三层保险：系统 `setAlarmClock` → 模块级兜底定时器 → 到点时 JS 直接投递。
