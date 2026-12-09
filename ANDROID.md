@@ -1,6 +1,9 @@
 # Android 打包说明（M4）
 
-Android 工程已生成在 `android/`，Web 产物已同步，插件（`@capacitor/app`）已注册。
+Android 工程已生成在 `android/`，Web 产物已同步。
+除 Capacitor 官方插件外，另有四个自写原生插件注册在 `MainActivity.onCreate`：
+`CountdownNotifyPlugin`（倒计时通知）、`AppControlPlugin`、`LoudTtsPlugin`（大音量播报合成）、
+`ExactAlarmPlugin`（精确闹钟）、`TtsSettingsPlugin`（打开系统语音设置）。
 **APK 已在本机构建成功，并在 API 37 模拟器上实测通过。**
 
 ## 你这台机器的实际状态
@@ -60,6 +63,11 @@ set ANDROID_HOME=%USERPROFILE%\AppData\Local\Android\Sdk
 gradlew.bat assembleDebug
 ```
 
+> `JAVA_HOME` 必须指到 JDK 17。系统默认的 `jdk1.8.0_231` 会在这里失败：
+> `com.google.gms:google-services:4.4.0` 声明需要 Java 11，而消费方按 Java 8 解析，
+> 报「Incompatible because this component declares a component, compatible with Java 11
+> and the consumer needed a component, compatible with Java 8」。
+
 产物 `android/app/build/outputs/apk/debug/app-debug.apk`，约 3.9MB。
 装机：`adb install -r app-debug.apk`，或把 APK 传到手机点安装。
 
@@ -93,6 +101,8 @@ npm run build:android
 | `Failed to install SDK components: platforms;android-34` | 缺 API 34 | SDK Manager 手动勾 Android 14 (API 34) |
 | 白屏 | 资源路径问题 | 已设 `base: './'`，确认先 build 再 sync |
 | Gradle 下载卡住 | 官方源慢 | wrapper 已指向腾讯镜像，失效可改回官方地址 |
+| `Could not read script '…\capacitor-cordova-android-plugins\cordova.variables.gradle'` | `cap sync` 清理旧目录时被中断，只删了一半 | 删掉整个 `android/capacitor-cordova-android-plugins`（生成物，已在 `.gitignore`）后重跑 `npx cap sync android` |
+| `openInstall()` 点了没反应 | 插件用已废弃的 `ACTION_CHECK_TTS_DATA`，且先 `resolveActivity` | 已换成本项目的 `TtsSettingsPlugin`，见 README「v1.12 增补」 |
 
 ## 常用自定义位置
 
@@ -112,3 +122,8 @@ npm run build:android
 - **返回键**：`platform/backButton.ts` 是两级结构——页面内浮层（训练页/弹窗）优先，
   路由退栈兜底，都没有则最小化。
 - **minSdk**：22（Android 5.1 起），targetSdk 34。
+- **包可见性**：Android 11+ 需要在清单声明 `<queries>` 才能查到 TTS 引擎
+  （已声明 `android.intent.action.TTS_SERVICE`）。不声明会导致音色列表为空。
+- **语音设置入口**：`TtsSettingsPlugin` 依次尝试
+  `com.android.settings.TTS_SETTINGS` → `accessibility.TextReadingSettings` →
+  无障碍 → 设置首页，全部失败才 reject；落到后两个时 JS 会提示用户自己找入口。
