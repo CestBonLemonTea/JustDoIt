@@ -9,6 +9,21 @@ APK 命名规则：`JustDoIt-debug_v<版本>.apk`（`npm run apk` 自动生成�
 
 ---
 
+## v1.15.3 — 2026-12-10
+
+**修复 · 后台到点仍然没有通知（第三次）**
+- 这次日志给出了决定性证据：整段记录里只有 `schedule 请求 at=...`，
+  没有「闹钟已排 / 超时 / 失败」任何一条，而且 `post` 一次都没出现 ——
+  说明卡在 `registerPlugin('ExactAlarm')` 那一步，**它在超时保护之外**，
+  后面的兜底逻辑根本没机会跑
+- 改法：倒计时不再走原生 `setAlarmClock`，改回 LocalNotifications 排期。
+  理由是「能验证」比「理论上更准」重要：LN 排完立刻 `getPending` 确认真的入队，
+  查得到就是排上了；而闹钟通道在这台机器上是静默失效的
+- 准点率由两层保证：模块级兜底定时器（JS 活着就到点自己发，日志证明切后台后 JS 仍在跑）
+  + LN 的 `allowWhileIdle`（JS 真被冻结时的最后一道）
+- `isCountdownPending` / `cancelIfPending` / `cancelCountdown` 一并改查 LN 队列，
+  不再依赖 AlarmManager（它没有查询接口，只能靠「通知栏里有没有」间接判断）
+- 自检面板的「待发通知」现在会真的显示 `1001`，「最近排期」也会填上
 ## v1.15.2 — 2026-12-10
 
 **修复 · GIF 裁切框仍然是竖屏（v1.15.1 没修干净）**

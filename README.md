@@ -1,6 +1,6 @@
 # JustDoIt · 训练记录器
 
-> 当前版本：**v1.15.2**（变更见 [CHANGELOG.md](./CHANGELOG.md)）
+> 当前版本：**v1.15.3**（变更见 [CHANGELOG.md](./CHANGELOG.md)）
 
 按《健身记录 APP 开发规划方案 v0.7》实现的 **M1 + M2 主体（Web 版）**。
 一套代码，两个产物：浏览器直接跑，加 Capacitor 壳就是 APK。

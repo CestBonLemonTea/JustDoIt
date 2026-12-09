@@ -276,16 +276,19 @@ async function schedule(id: number, notice: CountdownNotice, extra?: Record<stri
   }
 
   /**
-   * 顺序很重要：**先把闹钟排上，再管权限**。
+   * 只用 LocalNotifications 排期。
    *
-   * 之前的写法是先 `await ensureNotifyPermission()` 再排。而它在没授权时会调
-   * `requestPermissions()` —— Android 13+ 在后台没有前台 Activity，这个调用
-   * 不会 resolve，整个 schedule 就永久卡住：闹钟没排、日志也没留，
-   * 表现就是「到点只有 App 内的声音，通知栏空空」。
+   * 早先走原生 setAlarmClock（Doze 不推迟、更准），但这台机器上
+   * `registerPlugin('ExactAlarm')` 之后的调用**永远不回话**：日志里只有
+   * 「请求 at=...」，没有「闹钟已排 / 超时 / 失败」任何一条 —— 卡在拿插件那一步，
+   * 后面的兜底全都没机会跑。与其依赖一条会静默失效的通道，不如用能验证的：
+   * LN 排完立刻 getPending 确认真的入队。
    *
-   * AlarmManager 本身不需要通知权限，排上之后即使没权限也只是不显示，没有副作用。
+   * 准点率由两层保证：
+   * 1. 模块级兜底定时器 —— JS 还活着就到点自己发（实测切后台后 JS 仍在跑）
+   * 2. LN 的 allowWhileIdle —— JS 真被冻结时的最后一道
    */
-  const result = id === NOTIFY_ID ? await scheduleExactAlarm(notice) : await scheduleViaLN(id, notice, extra)
+  const result = await scheduleViaLN(id, notice, extra)
 
   // 权限只影响「能不能显示」，排完再查；查不到也不影响已经排好的闹钟
   void raceTimeout(ensureNotifyPermission(), 1500, false).then((ok) => {
@@ -293,44 +296,6 @@ async function schedule(id: number, notice: CountdownNotice, extra?: Record<stri
   })
 
   return result
-}
-
-async function getExactAlarm() {
-  const { registerPlugin } = await import('@capacitor/core')
-  return registerPlugin<any>('ExactAlarm')
-}
-
-/**
- * 用原生 setAlarmClock 排。这是「后台到点必须响」的唯一可靠手段：
- * - setExactAndAllowWhileIdle 会被国产 ROM 推迟（实测 51 秒仍未投递）
- * - setAlarmClock 被系统登记为用户可见闹钟，Doze / App Standby 都不推迟
- * - 闹钟触发的是广播，App 被杀也能收到
- *
- * 失败时自动退回 LocalNotifications，至少不会「什么都不排」。
- */
-async function scheduleExactAlarm(notice: CountdownNotice): Promise<ScheduleResult> {
-  try {
-    const P = await getExactAlarm()
-    const r = await raceTimeout<{ exact?: boolean } | null>(
-      P.set({ at: notice.at, title: notice.title, body: notice.body }),
-      2500,
-      null,
-    )
-    if (r === null) {
-      // 桥没回话。闹钟很可能已经排上了，这时再退回 LocalNotifications 会排两条、响两次，
-      // 所以按「已排」处理；真没排上还有到点时的 pushNow 兜底。
-      pushTrace('schedule', `id=${NOTIFY_ID} at=${hhmmss(notice.at)} 闹钟调用超时（按已排处理）`)
-      return { ok: true }
-    }
-    lastScheduledAt = notice.at
-    rememberSchedule(notice.at)
-    pushTrace('schedule', `id=${NOTIFY_ID} at=${hhmmss(notice.at)} 闹钟已排 exact=${r?.exact}`)
-    return { ok: true }
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e)
-    pushTrace('schedule', `id=${NOTIFY_ID} 闹钟失败：${msg} → 退回 LocalNotifications`)
-    return scheduleViaLN(NOTIFY_ID, notice)
-  }
 }
 
 async function scheduleViaLN(
@@ -370,6 +335,7 @@ async function scheduleViaLN(
     // 排完立刻确认真的进了系统队列，否则等于没排
     const pending = await LN.getPending()
     const found = pending.notifications.some((n: any) => n.id === id)
+    if (found) rememberSchedule(notice.at)
     pushTrace(
       'schedule',
       `id=${id} at=${hhmmss(notice.at)} exact=${exact} → ${found ? '已入队' : '未入队'}`,
@@ -436,7 +402,7 @@ function armFallback(notice: CountdownNotice): void {
           await cancelCountdown('兜底：闹钟还没投递，改由 JS 发')
           await postCountdownNow(notice.title, notice.body, false)
         } else {
-          pushTrace('post', '兜底跳过：系统闹钟已投递')
+          pushTrace('post', '兜底跳过：已投递')
         }
       } catch {
         /* noop */
@@ -483,25 +449,23 @@ export async function postCountdownNow(
 }
 
 /**
- * 这条倒计时提醒是否还没弹出来（false = 通知栏里已经有了）。
+ * 这条倒计时提醒是否还排在队列里（true = 还没弹出来）。
  *
- * 注意语义变了：以前查的是「LocalNotifications 队列里还有没有」，
- * 现在倒计时改走原生闹钟，AlarmManager 没有查询接口，
- * 所以改成看「通知栏里有没有」—— 对调用方要判断的事情（要不要补发）完全够用。
+ * 直接用 LocalNotifications 的 getPending 查 —— 它和排期是同一条通道，
+ * 查得到就说明排上了，语义对得上，也不会像查通知栏那样受权限影响。
  */
 export async function isCountdownPending(): Promise<boolean> {
   if (!isNative()) return false
   try {
-    const P = await getExactAlarm()
-    const r = await raceTimeout<{ shown: boolean } | null>(P.isShown(), 900, null)
+    const { LN } = await getLN()
+    const r = await raceTimeout<{ notifications: any[] } | null>(LN.getPending(), 900, null)
     if (r === null) {
       // 查不到就当作「还没弹」。宁可补发一条，也不要因为查询卡住而彻底静音。
-      pushTrace('post', '查询投递状态超时，按未投递处理')
+      pushTrace('post', '查询待发队列超时，按未投递处理')
       return true
     }
-    return !r.shown
+    return r.notifications.some((n: any) => n.id === NOTIFY_ID)
   } catch {
-    // 查询失败同理：偏保守，去补发
     return true
   }
 }
@@ -515,15 +479,12 @@ export async function isCountdownPending(): Promise<boolean> {
 export async function cancelIfPending(why = ''): Promise<void> {
   if (!isNative()) return
   try {
-    const P = await getExactAlarm()
-    const r = await raceTimeout<{ shown: boolean } | null>(P.isShown(), 900, null)
-    // 查不到就当「已经弹出来了」——误删比多留一条严重得多
-    const shown = r === null ? true : r.shown
-    if (shown) {
+    if (!(await isCountdownPending())) {
+      // 已经弹出来了，别删 —— 用户拿起手机一看通知没了更困惑
       pushTrace('cancel', `id=${NOTIFY_ID} 跳过（已投递，留在通知栏） ${why}`)
       return
     }
-    await P.cancel()
+    await cancelById(NOTIFY_ID)
     clearFallback()
     pushTrace('cancel', `id=${NOTIFY_ID} ${why}`)
   } catch {
@@ -534,14 +495,7 @@ export async function cancelIfPending(why = ''): Promise<void> {
 export async function cancelCountdown(why = ''): Promise<void> {
   pushTrace('cancel', `id=${NOTIFY_ID} ${why}`)
   clearFallback()
-  if (!isNative()) return
-  try {
-    const P = await getExactAlarm()
-    await P.cancel()
-  } catch {
-    // 插件不可用时退回旧路径，至少把 LocalNotifications 那条也清掉
-    await cancelById(NOTIFY_ID)
-  }
+  await cancelById(NOTIFY_ID)
 }
 
 export async function cancelStretchReminder(): Promise<void> {
