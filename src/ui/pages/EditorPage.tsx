@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../../data/store'
-import type { Exercise, Metric, Plan, Substitute, Tag, Weekday } from '../../domain/types'
+import type { DayPlan, Exercise, Metric, Plan, Substitute, Tag, Weekday } from '../../domain/types'
 import { TAGS, TAG_META, WEEKDAY_LABEL } from '../../domain/types'
 import { buildScheme, canUseForm, parseRest, parseScheme } from '../../domain/scheme'
 import { buildExercise, uid } from '../../import/raw'
@@ -8,7 +8,16 @@ import { BackFab, Segmented, Toggle } from '../components'
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 
-export function EditorPage({ weekday, onBack }: { weekday: Weekday; onBack: () => void }) {
+export function EditorPage({
+  weekday,
+  onBack,
+  onSolo,
+}: {
+  weekday: Weekday
+  onBack: () => void
+  /** 单练：只开这一个动作，不带热身和拉伸 */
+  onSolo: (day: DayPlan, exercise: Exercise) => void
+}) {
   const { data, savePlan, showToast } = useApp()
   const [selDay, setSelDay] = useState<Weekday>(weekday)
   const [openId, setOpenId] = useState<string | null>(null)
@@ -191,6 +200,14 @@ export function EditorPage({ weekday, onBack }: { weekday: Weekday; onBack: () =
               </span>
               <span className="name">{ex.name}</span>
               <div className="ops" onClick={(e) => e.stopPropagation()}>
+                <button
+                  className="solo-btn"
+                  onClick={() => day && onSolo(day, ex)}
+                  aria-label="单练这个动作"
+                  title="只练这个动作，跳过其余动作"
+                >
+                  ▶ 单练
+                </button>
                 <button onClick={() => move(ex.id, -1)} disabled={idx === 0} aria-label="上移">
                   ↑
                 </button>

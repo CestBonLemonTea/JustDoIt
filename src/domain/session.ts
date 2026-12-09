@@ -1,5 +1,5 @@
 /** 会话构建：训练开始时锁定 weekKey + 计划快照（决策四 / 3. 数据模型） */
-import type { DayPlan, Plan, Session, SessionSnapshot, SetRecord, Settings } from './types'
+import type { DayPlan, Exercise, Plan, Session, SessionSnapshot, SetRecord, Settings } from './types'
 import { trainModeOf } from './types'
 import { uid } from '../import/raw'
 
@@ -28,19 +28,12 @@ export function buildSnapshot(plan: Plan, day: DayPlan, settings: Settings): Ses
   }
 }
 
-export function createSession(
-  plan: Plan,
-  day: DayPlan,
-  settings: Settings,
-  weekKey: string,
-  now = Date.now(),
-): Session {
-  const id = uid('sess')
-  const snapshot = buildSnapshot(plan, day, settings)
-  const records = snapshot.exercises.flatMap((e) =>
+/** 按快照里的动作铺一遍待办组记录 */
+function buildRecords(sessionId: string, exercises: SessionSnapshot['exercises']): SetRecord[] {
+  return exercises.flatMap((e) =>
     Array.from({ length: Math.max(1, e.sets) }, (_, i) => ({
-      id: `${id}-${e.exerciseId}-${i}`,
-      sessionId: id,
+      id: `${sessionId}-${e.exerciseId}-${i}`,
+      sessionId,
       exerciseId: e.exerciseId,
       setIndex: i,
       status: 'pending' as const,
@@ -51,6 +44,17 @@ export function createSession(
       usedSubstitute: null,
     })),
   )
+}
+
+export function createSession(
+  plan: Plan,
+  day: DayPlan,
+  settings: Settings,
+  weekKey: string,
+  now = Date.now(),
+): Session {
+  const id = uid('sess')
+  const snapshot = buildSnapshot(plan, day, settings)
   return {
     id,
     planId: plan.id,
@@ -61,8 +65,43 @@ export function createSession(
     status: 'active',
     transitionRestSec: settings.transitionRestSec,
     snapshot,
-    records,
+    records: buildRecords(id, snapshot.exercises),
     runtime: null,
+  }
+}
+
+/**
+ * 单练：只练这一个动作，跳过当天其余动作（也自然没有热身和拉伸）。
+ *
+ * 记 `solo: true` 的目的不是给训练页看的，而是让「当天进度」不被它带偏：
+ * 练一个 5 组俯卧撑就显示今天 100% 显然不对，日进度仍按完整训练算。
+ * dayPlanId 仍指向原计划日，历史里才能看出这是哪天练的。
+ */
+export function createSoloSession(
+  plan: Plan,
+  day: DayPlan,
+  exercise: Exercise,
+  settings: Settings,
+  weekKey: string,
+  now = Date.now(),
+): Session {
+  const id = uid('sess')
+  const snapshot = buildSnapshot(plan, { ...day, title: exercise.name, isRestDay: false, exercises: [exercise] }, settings)
+  // 只有一个动作，轮转和顺序完全等价；固定成顺序型，免得界面显示「第 1/5 圈」
+  snapshot.mode = 'sequence'
+  return {
+    id,
+    planId: plan.id,
+    dayPlanId: day.id,
+    weekKey,
+    startedAt: now,
+    endedAt: null,
+    status: 'active',
+    transitionRestSec: settings.transitionRestSec,
+    snapshot,
+    records: buildRecords(id, snapshot.exercises),
+    runtime: null,
+    solo: true,
   }
 }
 

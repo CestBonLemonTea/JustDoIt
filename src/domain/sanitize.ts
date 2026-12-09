@@ -185,6 +185,7 @@ export function sanitizeSession(raw: unknown): Session | null {
       ? raw.records.map((r: unknown, i: number) => sanitizeRecord(r, id, i)).filter((r): r is SetRecord => !!r)
       : [],
     runtime: null,
+    ...(raw.solo === true ? { solo: true as const } : {}),
   }
 }
 

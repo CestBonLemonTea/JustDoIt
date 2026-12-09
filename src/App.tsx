@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import { useApp } from './data/store'
-import type { DayPlan, Session, Weekday } from './domain/types'
+import type { DayPlan, Exercise, Session, Weekday } from './domain/types'
 import { WEEKDAY_LABEL, dayStatus } from './domain/types'
-import { createSession, isTrainingNow } from './domain/session'
+import { createSession, createSoloSession, isTrainingNow } from './domain/session'
 import { weekKeyOf, trainingWeekdayOf, trainingDayKey } from './domain/week'
 import { onStretchReminderTap, cancelStretchReminder } from './platform/notify'
 import { TodayPage } from './ui/pages/TodayPage'
@@ -101,6 +101,25 @@ export default function App() {
     push({ name: 'train', session })
   }
 
+  /**
+   * 单练：只练一个动作，不带热身和拉伸。
+   * 和整套训练共用同一条链路，区别只在快照里只有一个动作。
+   */
+  const startSolo = async (day: DayPlan, exercise: Exercise) => {
+    // 先把跨天的旧会话收尾，否则昨天没结束的会话会挡住今天
+    const swept = await sweepStaleSessions()
+    const sessions = swept ?? data.sessions
+    const busy = sessions.find((s) => isTrainingNow(s))
+    if (busy) {
+      showToast(`「${busy.snapshot.dayTitle}」还没结束，先退出再开新的`)
+      return
+    }
+    const wk = weekKeyOf(new Date(), data.settings.weekResetHour)
+    const session = createSoloSession(data.plan, day, exercise, data.settings, wk)
+    await saveSession(session)
+    push({ name: 'train', session })
+  }
+
   const exitTraining = () => {
     setStack([{ name: 'today' }])
   }
@@ -184,7 +203,13 @@ export default function App() {
         />
       )}
 
-      {route.name === 'editor' && <EditorPage weekday={route.weekday} onBack={pop} />}
+      {route.name === 'editor' && (
+        <EditorPage
+          weekday={route.weekday}
+          onBack={pop}
+          onSolo={(day, ex) => void startSolo(day, ex)}
+        />
+      )}
 
       {route.name === 'import' && (
         <ImportPage

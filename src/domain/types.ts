@@ -285,6 +285,8 @@ export interface Session {
   records: SetRecord[]
   /** 运行时状态（用于中断恢复，见 5.5） */
   runtime: unknown | null
+  /** 单练：只练了某一个动作，不参与「当天进度」的计算 */
+  solo?: boolean
 }
 
 export interface PlanBackup {

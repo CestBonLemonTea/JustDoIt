@@ -47,14 +47,21 @@ export function totalSetsOfDay(day: DayPlan | undefined): number {
   return day?.exercises.reduce((sum, e) => sum + e.sets, 0) ?? 0
 }
 
-/** 取某天最新一次训练（一周内多次训练同一天，进度取最新一次，见 8.3） */
+/**
+ * 取某天最新一次训练（一周内多次训练同一天，进度取最新一次，见 8.3）。
+ *
+ * 单练（solo）不参与：只练了一个动作不该让当天显示 100%，
+ * 日进度只认「整套训练」的会话。
+ */
 export function latestSessionFor(
   sessions: Session[],
   dayPlanId: string,
   weekKey: string,
 ): Session | undefined {
   return sessions
-    .filter((s) => s.dayPlanId === dayPlanId && s.weekKey === weekKey && s.status !== 'abandoned')
+    .filter(
+      (s) => s.dayPlanId === dayPlanId && s.weekKey === weekKey && s.status !== 'abandoned' && !s.solo,
+    )
     .sort((a, b) => b.startedAt - a.startedAt)[0]
 }
 

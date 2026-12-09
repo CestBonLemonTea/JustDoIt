@@ -1792,6 +1792,31 @@ select:focus {
   font-weight: 600;
 }
 
+/* 历史里标出「只练了一个动作」的记录 */
+.hi-solo {
+  margin-left: 6px;
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border, rgba(255, 106, 43, 0.35));
+  vertical-align: 1px;
+}
+
+/* 动作行里的「单练」：比 ↑↓ 显眼一点，但别抢走动作名的位置 */
+.ex-item .head .ops .solo-btn {
+  width: auto;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border, rgba(255, 106, 43, 0.35));
+}
+
 /* 临时休息：空心虚线灰，和「休息日」区分开 */
 .pfx-tag.is-off {
   color: var(--muted);

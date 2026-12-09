@@ -125,6 +125,7 @@ export function HistoryPage() {
                       <div className="hi-left">
                         <div className="hi-title">
                           {WEEKDAY_LABEL[s.snapshot.weekday]} · {s.snapshot.dayTitle}
+                          {s.solo && <i className="hi-solo">单练</i>}
                         </div>
                         <div className="hi-sub">
                           {formatSessionTime(s.startedAt)} · {sessionMinutes(s)} 分钟 · {s.snapshot.planName}

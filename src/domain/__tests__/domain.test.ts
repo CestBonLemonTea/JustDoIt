@@ -28,7 +28,10 @@ import {
   totalSets,
   type TrainState,
 } from '../machine'
-import type { SessionSnapshot } from '../types'
+import type { DayPlan, Plan, SessionSnapshot, Settings } from '../types'
+import { DEFAULT_SETTINGS } from '../types'
+import { createSession, createSoloSession } from '../session'
+import { latestSessionFor } from '../progress'
 import { parseMarkdownPlan } from '../../import/markdown'
 import { toPlan } from '../../import/raw'
 import { progressOfSession } from '../progress'
@@ -1176,5 +1179,79 @@ describe('轮转训练：顺序、圈数与休息归属', () => {
     const legacy = snap('sequence', three())
     delete (legacy as { mode?: string }).mode
     expect(createTrainState(legacy, OPTS).mode).toBe('sequence')
+  })
+})
+
+/* ------------------------------ 单练（v1.13） ------------------------------ */
+
+describe('单练：只练一个动作', () => {
+  const settings: Settings = { ...DEFAULT_SETTINGS }
+
+  const mkEx = (id: string, name: string, sets: number) => ({
+    id,
+    order: 0,
+    name,
+    tag: '训练' as const,
+    rawScheme: `10次×${sets}组`,
+    metric: 'reps' as const,
+    value: 10,
+    unitLabel: '次',
+    sets,
+    perSide: false,
+    restSec: 60,
+    restSecRaw: '60',
+    restNeedsConfirm: false,
+    leadInSec: 3,
+    cues: '',
+    substitutes: [],
+    needsConfirm: [],
+  })
+
+  const makeDay = (): DayPlan => ({
+    id: 'day-1',
+    weekday: 1,
+    isRestDay: false,
+    title: '腿日',
+    exercises: [mkEx('e1', '深蹲', 3), mkEx('e2', '腿举', 2)],
+  })
+
+  const makePlan = (trainMode?: 'circuit'): Plan => ({
+    id: 'p1',
+    name: '计划',
+    sourceType: 'manual',
+    importedAt: 0,
+    isActive: true,
+    days: [],
+    ...(trainMode ? { trainMode } : {}),
+  })
+
+  it('快照只含这一个动作，组数与它对齐，dayPlanId 仍指向原计划日', () => {
+    const day = makeDay()
+    const s = createSoloSession(makePlan(), day, day.exercises[0], settings, '2026-11-30', 1000)
+    expect(s.solo).toBe(true)
+    expect(s.snapshot.exercises).toHaveLength(1)
+    expect(s.snapshot.exercises[0].name).toBe('深蹲')
+    expect(s.records).toHaveLength(3)
+    expect(s.dayPlanId).toBe('day-1')
+    expect(s.snapshot.dayTitle).toBe('深蹲')
+  })
+
+  it('轮转方案下单练也固定走顺序型，避免显示「第 1/3 圈」', () => {
+    const day = makeDay()
+    const s = createSoloSession(makePlan('circuit'), day, day.exercises[1], settings, '2026-11-30', 1000)
+    expect(s.snapshot.mode).toBe('sequence')
+  })
+
+  it('单练不参与当天进度：latestSessionFor 只认整套训练', () => {
+    const day = makeDay()
+    const full = { ...createSession(makePlan(), day, settings, 'w', 1000), status: 'finished' as const }
+    const solo = {
+      ...createSoloSession(makePlan(), day, day.exercises[0], settings, 'w', 2000),
+      status: 'finished' as const,
+    }
+    // 单练更晚，但日进度仍取整套训练那次
+    expect(latestSessionFor([full, solo], 'day-1', 'w')?.id).toBe(full.id)
+    // 只有单练时，当天没有可展示的整套进度
+    expect(latestSessionFor([solo], 'day-1', 'w')).toBeUndefined()
   })
 })
