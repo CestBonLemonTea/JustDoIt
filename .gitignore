@@ -42,3 +42,6 @@ tsconfig.tsbuildinfo
 
 # 工作区代理的记忆/日志，不属于应用代码
 .workbuddy-ai/
+
+# 别把随手丢在根目录的素材图带进仓库
+bili_poster-*.gif
