@@ -339,6 +339,7 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
       </div>
       <CropModal
         open={cropKind !== null}
+        kind={cropKind ?? 'bg'}
         url={cropUrl ?? null}
         x={cropX ?? 50}
         y={cropY ?? 50}
@@ -361,6 +362,7 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
 /** 拖动选取显示区域：用 object-position 的百分比实现，不用真的裁图 */
 function CropModal({
   open,
+  kind,
   url,
   x,
   y,
@@ -369,6 +371,8 @@ function CropModal({
   onSave,
 }: {
   open: boolean
+  /** 底图铺满全屏，GIF 是训练页中间的正方形舞台，两者裁切比例不同 */
+  kind: 'bg' | 'gif'
   url: string | null
   x: number
   y: number
@@ -493,9 +497,16 @@ function CropModal({
     <Modal open title="调整显示区域" onClose={onClose}>
       <div className="body">单指拖动、双指缩放，选好点保存</div>
           <div
-            className="crop-frame"
+            className={`crop-frame${kind === 'gif' ? ' is-gif' : ''}`}
             ref={frameRef}
-            style={{ aspectRatio: `${window.innerWidth} / ${window.innerHeight}` }}
+            /*
+             * 底图铺满全屏，所以按视口比例裁；GIF 是训练页中间那块正方形舞台，
+             * 必须按 1:1 裁 —— 否则「框里看着合适，练起来被裁掉一截」。
+             */
+            style={{
+              aspectRatio:
+                kind === 'gif' ? '1 / 1' : `${window.innerWidth} / ${window.innerHeight}`,
+            }}
             onPointerDown={onDown}
             onPointerMove={onMove}
             onPointerUp={onUp}

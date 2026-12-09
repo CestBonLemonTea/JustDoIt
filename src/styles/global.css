@@ -2561,6 +2561,15 @@ select:focus {
   touch-action: none;
   cursor: grab;
 }
+/*
+ * GIF 用正方形，且必须由「宽度」驱动：高度驱动时会被 max-width 卡成 298×340 的竖矩形。
+ * 底图仍按视口比例、由高度驱动（46vh 上限），两者诉求不同，分开写。
+ */
+.crop-frame.is-gif {
+  width: min(100%, 340px);
+  height: auto;
+  max-height: 46vh;
+}
 .crop-frame img {
   width: 100%;
   height: 100%;

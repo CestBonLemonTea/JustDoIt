@@ -18,6 +18,20 @@ const SHOT_DIR = `${OUT}/shots`
 fs.mkdirSync(FAIL_DIR, { recursive: true })
 fs.mkdirSync(SHOT_DIR, { recursive: true })
 
+/**
+ * 用例要传一个 GIF 验证「底图不收 GIF」的拦截逻辑。
+ * 自己造一个最小合法 GIF（1×1），不要依赖仓库里某个外部素材 ——
+ * 之前这里是直接 setInputFiles(`${OUT}/test.gif`)，文件不在就 ENOENT，
+ * 换台机器 / 清过 .tmp 就跑不起来。
+ */
+const GIF_FIXTURE = `${OUT}/test.gif`
+if (!fs.existsSync(GIF_FIXTURE)) {
+  fs.writeFileSync(
+    GIF_FIXTURE,
+    Buffer.from('47494638396101000100800000000000ffffff21f9040100000000002c00000000010001000002024401003b', 'hex'),
+  )
+}
+
 const EXEC = process.env.CHROME_PATH || undefined
 
 // 每天都有同一套动作：用例不依赖「今天星期几」
