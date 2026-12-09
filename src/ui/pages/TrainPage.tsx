@@ -180,24 +180,28 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     const setLabel = `第 ${state.setIndex + 1} / ${cur?.sets ?? 1} 组`
 
     if (state.phase === 'SET_TIMEUP') {
-      if (fresh(state.timeUpAt)) {
-        if (appActiveRef.current) {
-          if (settings.vibrateOnTimeUp) haptics.startContinuous()
-          if (settings.soundOn) playAlarm(settings.soundStyle, 3)
-        } else if (cur) {
-          // 后台：只发通知，声音和震动都由通知负责，避免双份
-          pushNow('动作时间到', `「${name}」${setLabel}完成，该休息了`)
-        }
+      if (!fresh(state.timeUpAt)) {
+        pushTrace('skip', `SET_TIMEUP 已过期 ${Date.now() - (state.timeUpAt ?? 0)}ms，不补响`)
+      } else if (appActiveRef.current) {
+        if (settings.vibrateOnTimeUp) haptics.startContinuous()
+        if (settings.soundOn) playAlarm(settings.soundStyle, 3)
+      } else if (cur) {
+        // 后台：只发通知，声音和震动都由通知负责，避免双份
+        pushNow('动作时间到', `「${name}」${setLabel}完成，该休息了`)
+      } else {
+        pushTrace('skip', 'SET_TIMEUP 但没有当前动作')
       }
     }
     if (state.phase === 'REST_ALARM') {
-      if (fresh(state.restEndAt)) {
-        if (appActiveRef.current) {
-          haptics.alarmPattern()
-          if (settings.soundOn) playAlarm(settings.soundStyle, 2)
-        } else if (cur) {
-          pushNow('休息结束', `该练「${name}」${setLabel}了`)
-        }
+      if (!fresh(state.restEndAt)) {
+        pushTrace('skip', `REST_ALARM 已过期 ${Date.now() - (state.restEndAt ?? 0)}ms，不补响`)
+      } else if (appActiveRef.current) {
+        haptics.alarmPattern()
+        if (settings.soundOn) playAlarm(settings.soundStyle, 2)
+      } else if (cur) {
+        pushNow('休息结束', `该练「${name}」${setLabel}了`)
+      } else {
+        pushTrace('skip', 'REST_ALARM 但没有当前动作')
       }
     }
     if (state.phase === 'SESSION_DONE' && prev !== 'SESSION_DONE') {

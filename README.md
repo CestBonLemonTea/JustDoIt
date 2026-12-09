@@ -1,6 +1,6 @@
 # JustDoIt · 训练记录器
 
-> 当前版本：**v1.13.1**（变更见 [CHANGELOG.md](./CHANGELOG.md)）
+> 当前版本：**v1.13.2**（变更见 [CHANGELOG.md](./CHANGELOG.md)）
 
 按《健身记录 APP 开发规划方案 v0.7》实现的 **M1 + M2 主体（Web 版）**。
 一套代码，两个产物：浏览器直接跑，加 Capacitor 壳就是 APK。
@@ -241,6 +241,20 @@ restEndAt    = now + restSec * 1000       // 进入休息态时
 ### 今日临时休息
 `AppData.dayOffs` 存 `{ dayPlanId, weekKey }`，按周存所以下一周自动失效，不需要清理。
 只影响今日页与周计划的显示，**不改方案**；点「还是练一下」会顺带把标记撤掉。
+
+### 后台通知：为什么必须先排闹钟再查权限
+「到点提醒」有三层保险：系统 `setAlarmClock` → 模块级兜底定时器 → 到点时 JS 直接投递。
+`AlarmManager` 没有查询接口，所以「到底排没排上」只能靠自检面板里的「最近排期」看。
+
+一条硬约束：**`schedule()` 必须先排闹钟，再查通知权限**。
+早先的顺序是先 `await ensureNotifyPermission()`，而它在未授权时会调 `requestPermissions()` ——
+Android 13+ 在后台没有前台 Activity，这个 Promise 不会 resolve，整个排期就永久卡住。
+表现是「App 内有声音、通知栏什么都没有」，而日志里连一条 `schedule` 都没有（只有 `cancel`）。
+AlarmManager 本身不需要通知权限，排上之后没权限也只是不显示，没有副作用。
+
+所有跨桥调用都套了超时（排期 2.5s / 查询 0.9s），超时按保守方向继续：
+排期超时按「已排」处理（退回 LocalNotifications 会排两条、响两次）；
+查询投递状态超时按「还没弹」处理（宁可补发一条，也别静默）。
 
 ### 单练
 方案编辑里每个动作右侧的「▶ 单练」只开这一个动作：快照里只装它，`dayPlanId` 仍指向
