@@ -1549,6 +1549,23 @@ select:focus {
   color: var(--muted-2);
   white-space: nowrap;
 }
+
+/*
+ * 每侧动作的「左侧 / 右侧」。
+ * 普通「目标 10 次」压在底图上勉强能看，但这是个需要一眼确认的状态，
+ * 而且 GIF 背景颜色完全不可控，所以给主色 + 半透明底，保证任何底图上都读得出来。
+ */
+.hud-target.is-side {
+  justify-self: end;
+  padding: 2px 8px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 106, 43, 0.45);
+}
 .gif-stage {
   flex: 1;
   min-height: 0;
@@ -1556,12 +1573,28 @@ select:focus {
   align-items: center;
   justify-content: center;
   padding: 6px 0;
+  /* 让下面的 cqw / cqh 能取到舞台自身尺寸 */
+  container-type: size;
 }
 .gif-stage img {
+  /*
+   * 舞台里能放下的最大正方形，必须和 .crop-frame 的 1:1 对齐 ——
+   * 否则「裁的时候看着合适，练起来被裁掉一截」。
+   *
+   * 取容器宽高的较小值：只写 width:auto + height:100% 时，
+   * 舞台偏窄的情况下会被 max-width 夹成竖长条，就不是正方形了。
+   * 老内核不认识 cqw/cqh，整条声明会被丢弃，自动退回上面那组兜底值。
+   */
+  height: 100%;
+  width: auto;
+  aspect-ratio: 1 / 1;
+  width: min(100cqw, 100cqh);
+  height: min(100cqw, 100cqh);
   max-width: 100%;
   max-height: 100%;
   border-radius: 20px;
-  object-fit: contain;
+  /* cover 而不是 contain：配合 1:1 裁切，object-position / transform 才真正生效 */
+  object-fit: cover;
   display: block;
 }
 
@@ -2513,8 +2546,13 @@ select:focus {
 /* 图片显示区域调整 */
 .crop-frame {
   position: relative;
+  /*
+   * 必须和训练页的动图区同比例，否则「框里看着合适，练起来被裁掉一截」。
+   * 训练页 .gif-stage img 用 1:1，这里也按 1:1，宽度由高度推出来。
+   */
   width: auto;
-  height: min(46vh, 420px);
+  height: min(46vh, 340px);
+  aspect-ratio: 1 / 1;
   max-width: 100%;
   margin: 0 auto 12px;
   border-radius: 14px;

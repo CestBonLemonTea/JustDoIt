@@ -1130,7 +1130,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
                     {ex.value}
                     <span>{unit}</span>
                   </div>
-                  <div className="hud-target">
+                  <div className={`hud-target${ex.perSide && !isActive ? ' is-side' : ''}`}>
                     {isActive ? '进行中' : ex.perSide ? (state.side === 0 ? '左侧' : '右侧') : '目标'}
                   </div>
                 </>
