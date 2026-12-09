@@ -36,3 +36,9 @@ shots
 
 # tsc 增量构建信息
 tsconfig.tsbuildinfo
+
+# 工作区代理的记忆/日志，不属于应用代码
+.workbuddy-ai/
+
+# 工作区代理的记忆/日志，不属于应用代码
+.workbuddy-ai/

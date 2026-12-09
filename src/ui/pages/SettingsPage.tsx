@@ -219,6 +219,7 @@ export function SettingsPage({
             <div className="desc">{modeDesc}</div>
           </div>
           <Segmented
+            label="训练模式"
             value={mode}
             options={TRAIN_MODES.map((m) => ({ value: m.value, label: m.label }))}
             onChange={switchMode}
@@ -231,6 +232,7 @@ export function SettingsPage({
             <div className="desc">换动作时至少休息 {s.transitionRestSec} 秒，不短于动作自己的组间休息</div>
           </div>
           <Segmented
+            label="动作间过渡休息时长"
             value={s.transitionRestSec}
             options={[
               { value: 0, label: '0' },
@@ -248,6 +250,7 @@ export function SettingsPage({
             <div className="desc">点「开始」后倒数几秒（不占用动作时长）</div>
           </div>
           <Segmented
+            label="开始前倒数"
             value={s.leadInSec}
             options={[
               { value: 0, label: '关' },
@@ -354,6 +357,7 @@ export function SettingsPage({
             </div>
           </div>
           <Slider
+            label="提示音音量"
             value={s.soundVolume}
             min={0}
             onChange={(v) => void updateSettings({ soundVolume: v })}
@@ -402,6 +406,7 @@ export function SettingsPage({
             </button>
           </div>
           <Slider
+            label="语音播报语速"
             value={Math.round(s.ttsRate * 100)}
             min={70}
             max={130}
@@ -416,6 +421,7 @@ export function SettingsPage({
             </div>
           </div>
           <Slider
+            label="语音播报音量"
             value={s.ttsVolume}
             min={0}
             onChange={(v) => void updateSettings({ ttsVolume: v })}

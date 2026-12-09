@@ -293,6 +293,7 @@ export function EditorPage({
                     ) : (
                       <>
                         <Segmented
+                          label="计量方式"
                           value={ex.metric}
                           options={[
                             { value: 'reps', label: '次数' },

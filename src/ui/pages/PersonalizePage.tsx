@@ -184,7 +184,11 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
               底图不透明度
             </span>
           </div>
-          <Slider value={p.bgOpacity} onChange={(v) => void updatePersonalization({ bgOpacity: v })} />
+          <Slider
+            label="底图不透明度"
+            value={p.bgOpacity}
+            onChange={(v) => void updatePersonalization({ bgOpacity: v })}
+          />
         </div>
 
         <div className="setting-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
@@ -194,6 +198,7 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
             </span>
           </div>
           <Slider
+            label="底图模糊"
             value={p.bgBlur}
             min={0}
             max={24}
@@ -213,6 +218,7 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
             </div>
           </div>
           <Slider
+            label="卡片透明度"
             value={p.surfaceOpacity}
             min={0}
             onChange={(v) => void updatePersonalization({ surfaceOpacity: v })}
@@ -226,6 +232,7 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
             </div>
           </div>
           <Slider
+            label="主按钮透明度"
             value={p.buttonOpacity}
             min={40}
             onChange={(v) => void updatePersonalization({ buttonOpacity: v })}
@@ -317,6 +324,7 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
             </span>
           </div>
           <Slider
+            label="动图不透明度"
             value={p.gifOpacity}
             min={30}
             onChange={(v) => void updatePersonalization({ gifOpacity: v })}

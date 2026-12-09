@@ -9,6 +9,7 @@ import { applyBackgroundImage, applyTheme } from '../theme/theme'
 import { trainingDayKey } from '../domain/week'
 import { hasBegun, isTrainingNow } from '../domain/session'
 import { forceGifLoop } from '../platform/gifLoop'
+import { downscaleImage } from '../platform/image'
 import { setSoundVolume, setSpeechVolume } from '../platform/sound'
 import { buildBackup, backupFilename, parseBackup, mergeBackup } from './transfer'
 import { downloadBlob } from '../import/template'
@@ -414,20 +415,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       // 只播放一次的 GIF 强制改成无限循环，否则训练界面里放一遍就停
-      const data = kind === 'gif' ? await forceGifLoop(file) : file
+      // 底图先降采样：8MB 的原图直接铺成 background-image 会拖垮低端机
+      const data = kind === 'gif' ? await forceGifLoop(file) : await downscaleImage(file)
       await saveAsset(kind, data)
+      const shrunk = kind === 'bg' && data.size < file.size
+      // 预览用的 URL 必须指向「真正存下去的那份」：
+      // 原来用的是原始 file，GIF 被改成无限循环后预览仍然是只播一次的那版
+      const url = URL.createObjectURL(data)
+      const old = urlsRef.current[kind]
+      urlsRef.current[kind] = url
+      if (kind === 'bg') setBgUrl(url)
+      else setGifUrl(url)
+      if (old) URL.revokeObjectURL(old)
+      showToast(kind === 'gif' ? 'GIF 已保存' : shrunk ? '底图已更新（已自动压缩）' : '底图已更新')
+      return true
     } catch {
       showToast('保存失败：本机存储空间不足')
       return false
     }
-    const url = URL.createObjectURL(file)
-    const old = urlsRef.current[kind]
-    urlsRef.current[kind] = url
-    if (kind === 'bg') setBgUrl(url)
-    else setGifUrl(url)
-    if (old) URL.revokeObjectURL(old)
-    showToast(kind === 'gif' ? 'GIF 已保存' : '底图已更新')
-    return true
   }, [showToast])
 
   const clearAsset = useCallback(async (kind: AssetKind) => {

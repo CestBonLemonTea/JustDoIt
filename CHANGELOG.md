@@ -9,6 +9,40 @@ APK 命名规则：`JustDoIt-debug_v<版本>.apk`（`npm run apk` 自动生成�
 
 ---
 
+## v1.14.0 — 2026-12-10
+
+**新增 · 响应式适配层（`src/styles/adaptive.css`，约 550 行）**
+- 流式排版：`clamp(48px, min(22vw, 26vh), 96px)`。`min(vw, vh)` 是关键 ——
+  竖屏看宽度、横屏高度不够时自动改用高度接管，一条规则同时解决「小屏溢出」和「横屏被裁」
+- 容器分档：600px 起 540、900px 起 560，平板不再是一条 480 的窄缝
+- 横屏（`orientation: landscape` + `max-height: 500px`）改两栏 Grid，要领挪到右栏；
+  用 `:has()` 做条件判断，GIF 模式不参与，不支持 `:has()` 的旧内核整条忽略、退回单列滚动
+- 触控热区：视觉尺寸不变，用 `::after { inset: -8px }` 把 28px 按钮的命中区扩到 44px
+- 软键盘：`useKeyboardInset` 把 visualViewport 差值写进 `--kb`，输入框不再被键盘遮住
+
+**新增 · 可访问性**
+- `Modal` 重写：`role="dialog"` + `aria-modal` + `aria-labelledby`；打开聚焦面板本身
+  （而不是第一个按钮，避免回车误触「结束训练」）；Tab 在弹窗内循环；Esc 关闭；关闭时归还焦点
+- Toast 常驻 `role="status"` live region，视觉层 `aria-hidden`，避免同一条念两遍
+- `Segmented` 补 `aria-pressed`；`Slider` 补 `label` 与 `aria-valuetext`（8 处调用点补中文名）
+- tabbar `aria-current="page"`；路由切换同步 `document.title`
+- 「要领」折叠改成真 `<button aria-expanded>`
+- `:focus-visible` 焦点环；`prefers-reduced-motion` 下所有无限动画静态化
+- 移除 `user-scalable=no`（违反 WCAG 1.4.4），改用 `touch-action: manipulation` 保住连点手感
+
+**新增 · 交互细节**
+- 冷启动骨架屏 `AppSkeleton`（`aria-busy`，reduced-motion 下静态）
+- 训练页键盘快捷键：空格/回车执行主操作、Esc 退出确认；桌面端才显示提示行
+- hover 反馈（仅 `hover: hover` 设备），触屏不会卡在 hover 态
+- 底图上传即降采样：长边 1600px + WebP 0.82，8MB 原图通常降到 200~400KB
+
+**修复**
+- 折叠态要领露出「半行字」：`white-space: pre-wrap` 让 `-webkit-line-clamp` 静默失效，
+  折叠态改 `normal` + `max-height` 兜底
+- `uploadAsset` 预览用的是原始 file 而非真正存下去的那份 ——
+  「只播一次的 GIF 被改成无限循环后，当场预览仍然只播一次」
+
+评审报告见 `docs/UI-REVIEW.md`。
 ## v1.13.3 — 2026-12-10
 
 **修复 · 每个动作最后一组的休息被过渡休息缩短**

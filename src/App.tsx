@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useApp } from './data/store'
 import type { DayPlan, Exercise, Session, Substitute, Weekday } from './domain/types'
 import { WEEKDAY_LABEL, dayStatus } from './domain/types'
@@ -14,8 +14,9 @@ import { ImportPage } from './ui/pages/ImportPage'
 import { PlansPage } from './ui/pages/PlansPage'
 import { HistoryPage } from './ui/pages/HistoryPage'
 import { TrainPage } from './ui/pages/TrainPage'
-import { Toast, Modal } from './ui/components'
+import { Toast, Modal, AppSkeleton } from './ui/components'
 import { setRootBackHandler, initHardwareBack, setExitHintHandler } from './platform/backButton'
+import { useKeyboardInset } from './ui/useKeyboardInset'
 
 type Tab = 'today' | 'week' | 'history' | 'settings'
 type Route =
@@ -38,6 +39,31 @@ export default function App() {
   const [stack, setStack] = useState<Route[]>([{ name: 'today' }])
   const [pickerOpen, setPickerOpen] = useState(false)
   const route = stack[stack.length - 1]
+  /** 开练是异步的（要落库），连点会创建两条会话 —— 用一个同步锁挡住 */
+  const startingRef = useRef(false)
+
+  // 软键盘弹起时给页面留出空间，避免输入框被键盘盖住
+  useKeyboardInset()
+
+  /**
+   * 让浏览器/读屏知道当前在哪个页面。
+   * 单页应用里路由切换不会改 document.title，历史记录里全是同一个标题，
+   * 读屏也不会主动播报页面变化。
+   */
+  useEffect(() => {
+    const map: Record<string, string> = {
+      today: '今日',
+      week: '周计划',
+      history: '历史',
+      settings: '设置',
+      personalize: '个性化',
+      plans: '方案库',
+      editor: '编辑训练日',
+      import: '导入计划',
+      train: '训练中',
+    }
+    document.title = `${map[route.name] ?? '训练记录'} · JustDoIt`
+  }, [route.name])
 
   const push = (r: Route) => setStack((s) => [...s, r])
   const pop = () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s))
@@ -60,45 +86,52 @@ export default function App() {
 
   const startTraining = async (day: DayPlan) => {
     if (!day.exercises.length) return
-    const wk = weekKeyOf(new Date(), data.settings.weekResetHour)
-    const existing = activeSessionFor(day.id, wk)
-    if (existing) {
-      // 继续训练时把「稍后拉伸」的提醒撤掉
-      if (existing.stretchRemindAt) {
-        await saveSession({ ...existing, stretchRemindAt: null })
-        void cancelStretchReminder()
+    // 连点保护：从点击到会话落库之间有一段 await，期间再点会生成两条会话
+    if (startingRef.current) return
+    startingRef.current = true
+    try {
+      const wk = weekKeyOf(new Date(), data.settings.weekResetHour)
+      const existing = activeSessionFor(day.id, wk)
+      if (existing) {
+        // 继续训练时把「稍后拉伸」的提醒撤掉
+        if (existing.stretchRemindAt) {
+          await saveSession({ ...existing, stretchRemindAt: null })
+          void cancelStretchReminder()
+          setPickerOpen(false)
+          push({ name: 'train', session: { ...existing, stretchRemindAt: null } })
+          return
+        }
         setPickerOpen(false)
-        push({ name: 'train', session: { ...existing, stretchRemindAt: null } })
+        push({ name: 'train', session: existing })
         return
       }
+      // 先把跨天的旧会话收尾，再判断是否还有「今天」的会话没结束。
+      const swept = await sweepStaleSessions()
+      const sessions = swept ?? data.sessions
+      const todayKey = trainingDayKey(Date.now(), data.settings.weekResetHour)
+      const aliveDayIds = new Set(data.plan.days.map((d) => d.id))
+      const other = sessions.find(
+        (s) =>
+          s.status === 'active' &&
+          s.dayPlanId !== day.id &&
+          aliveDayIds.has(s.dayPlanId) &&
+          // 只点进去看了一眼、没点【开始】的不算占着这天
+          isTrainingNow(s) &&
+          // 只有「今天开的」才算冲突；昨天的会话已经自动收尾了
+          trainingDayKey(s.startedAt, data.settings.weekResetHour) === todayKey,
+      )
+      if (other) {
+        setPickerOpen(false)
+        showToast(`「${other.snapshot.dayTitle}」还没结束，先退出它再换`)
+        return
+      }
+      const session = createSession(data.plan, day, data.settings, wk)
+      await saveSession(session)
       setPickerOpen(false)
-      push({ name: 'train', session: existing })
-      return
+      push({ name: 'train', session })
+    } finally {
+      startingRef.current = false
     }
-    // 先把跨天的旧会话收尾，再判断是否还有「今天」的会话没结束。
-    const swept = await sweepStaleSessions()
-    const sessions = swept ?? data.sessions
-    const todayKey = trainingDayKey(Date.now(), data.settings.weekResetHour)
-    const aliveDayIds = new Set(data.plan.days.map((d) => d.id))
-    const other = sessions.find(
-      (s) =>
-        s.status === 'active' &&
-        s.dayPlanId !== day.id &&
-        aliveDayIds.has(s.dayPlanId) &&
-        // 只点进去看了一眼、没点【开始】的不算占着这天
-        isTrainingNow(s) &&
-        // 只有「今天开的」才算冲突；昨天的会话已经自动收尾了
-        trainingDayKey(s.startedAt, data.settings.weekResetHour) === todayKey,
-    )
-    if (other) {
-      setPickerOpen(false)
-      showToast(`「${other.snapshot.dayTitle}」还没结束，先退出它再换`)
-      return
-    }
-    const session = createSession(data.plan, day, data.settings, wk)
-    await saveSession(session)
-    setPickerOpen(false)
-    push({ name: 'train', session })
   }
 
   /**
@@ -106,20 +139,26 @@ export default function App() {
    * 和整套训练共用同一条链路，区别只在快照里只有一个动作。
    */
   const startSolo = async (day: DayPlan, exercise: Exercise, substitute?: Substitute) => {
-    // 先把跨天的旧会话收尾，否则昨天没结束的会话会挡住今天
-    const swept = await sweepStaleSessions()
-    const sessions = swept ?? data.sessions
-    const busy = sessions.find((s) => isTrainingNow(s))
-    if (busy) {
-      showToast(`「${busy.snapshot.dayTitle}」还没结束，先退出再开新的`)
-      return
+    if (startingRef.current) return
+    startingRef.current = true
+    try {
+      // 先把跨天的旧会话收尾，否则昨天没结束的会话会挡住今天
+      const swept = await sweepStaleSessions()
+      const sessions = swept ?? data.sessions
+      const busy = sessions.find((s) => isTrainingNow(s))
+      if (busy) {
+        showToast(`「${busy.snapshot.dayTitle}」还没结束，先退出再开新的`)
+        return
+      }
+      const wk = weekKeyOf(new Date(), data.settings.weekResetHour)
+      const session = substitute
+        ? createSubstituteSoloSession(data.plan, day, exercise, substitute, data.settings, wk)
+        : createSoloSession(data.plan, day, exercise, data.settings, wk)
+      await saveSession(session)
+      push({ name: 'train', session })
+    } finally {
+      startingRef.current = false
     }
-    const wk = weekKeyOf(new Date(), data.settings.weekResetHour)
-    const session = substitute
-      ? createSubstituteSoloSession(data.plan, day, exercise, substitute, data.settings, wk)
-      : createSoloSession(data.plan, day, exercise, data.settings, wk)
-    await saveSession(session)
-    push({ name: 'train', session })
   }
 
   const exitTraining = () => {
@@ -149,13 +188,7 @@ export default function App() {
   }, [showToast])
 
   if (!ready) {
-    return (
-      <div className="app">
-        <div className="screen" style={{ display: 'grid', placeItems: 'center' }}>
-          <div style={{ color: 'var(--muted)', fontSize: 13 }}>加载中…</div>
-        </div>
-      </div>
-    )
+    return <AppSkeleton />
   }
 
   const isTab =
@@ -230,17 +263,24 @@ export default function App() {
       )}
 
       {isTab && (
-        <nav className="tabbar">
-          {TABS.map((t) => (
-            <button
-              key={t.key}
-              className={route.name === t.key ? 'active' : ''}
-              onClick={() => switchTab(t.key)}
-            >
-              <span className="ico">{t.icon}</span>
-              {t.label}
-            </button>
-          ))}
+        <nav className="tabbar" aria-label="主导航">
+          {TABS.map((t) => {
+            const active = route.name === t.key
+            return (
+              <button
+                key={t.key}
+                className={active ? 'active' : ''}
+                // 读屏靠 aria-current 知道「当前在哪个标签页」，光靠颜色不够
+                aria-current={active ? 'page' : undefined}
+                onClick={() => switchTab(t.key)}
+              >
+                <span className="ico" aria-hidden="true">
+                  {t.icon}
+                </span>
+                {t.label}
+              </button>
+            )
+          })}
         </nav>
       )}
 

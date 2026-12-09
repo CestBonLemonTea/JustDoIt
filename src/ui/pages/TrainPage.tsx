@@ -549,6 +549,50 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     void saveSession(next).then(() => leave(true))
   }
 
+  /**
+   * 桌面 / 平板外接键盘的快捷键。
+   *
+   * 训练场景里手是汗的，用鼠标去点 58px 的主按钮远不如敲一下空格；
+   * 而 Esc 给了一个「随时能停下来」的确定性出口，不用去找右上角的返回。
+   * 只处理「空格 / 回车 / Esc」三个键，避免和浏览器快捷键打架。
+   */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // 浮层打开时全部交给浮层：Esc 由 Modal 自己关，别在这里又弹一个退出确认
+      if (sheetOpen || exitConfirm || skipExConfirm || restPicker) return
+      const el = document.activeElement as HTMLElement | null
+      if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable)) return
+
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        haptics.stop()
+        setExitConfirm(true)
+        return
+      }
+      if (e.key !== ' ' && e.key !== 'Enter') return
+      // 焦点本来就在按钮上时，浏览器会自己派发 click，这里再处理会触发两次
+      if (el && el.tagName === 'BUTTON') return
+
+      const phase = stateRef.current.phase
+      if (phase === 'SET_READY') {
+        e.preventDefault()
+        onBegin()
+      } else if (phase === 'SET_ACTIVE' || phase === 'SET_TIMING' || phase === 'SET_TIMEUP') {
+        e.preventDefault()
+        onComplete()
+      } else if (phase === 'REST' || phase === 'TRANSITION_REST') {
+        e.preventDefault()
+        haptics.stop()
+        setState((s) => skipRest(s, Date.now()))
+      } else if (phase === 'REST_ALARM') {
+        e.preventDefault()
+        setState((s) => closeAlarm(s, Date.now()))
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [sheetOpen, exitConfirm, skipExConfirm, restPicker, onBegin, onComplete])
+
   /* 浮层统一挂在最外层：阶段切换（比如休息到点）时弹窗不会被卸载 */
   const overlays = (
     <>
@@ -926,6 +970,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
 
   const cuesBlock = ex.cues ? (
     <>
+      {/* 点正文展开是给手指的快捷方式；键盘 / 读屏走下面那个真正的按钮 */}
       <div
         className={`cues ${cuesOpen ? '' : 'collapsed'}`}
         onClick={() => setCuesOpen((v) => !v)}
@@ -933,9 +978,14 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
       >
         {ex.cues}
       </div>
-      <div className="cues-toggle" onClick={() => setCuesOpen((v) => !v)}>
+      <button
+        type="button"
+        className="cues-toggle"
+        aria-expanded={cuesOpen}
+        onClick={() => setCuesOpen((v) => !v)}
+      >
         {cuesOpen ? '收起 ▲' : '要领 ▼'}
-      </div>
+      </button>
     </>
   ) : null
 
@@ -962,6 +1012,10 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
         <button className="btn ghost" onClick={() => setSkipExConfirm(true)}>
           跳过动作
         </button>
+      </div>
+      {/* 只在有实体键盘的设备上显示（CSS 控制），触屏用户看不到这一行 */}
+      <div className="kbd-hint" aria-hidden="true">
+        空格 / 回车 完成 · Esc 退出
       </div>
     </div>
   )
@@ -1051,7 +1105,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
               )}
             </div>
 
-            <div>
+            <div className="ex-head">
               <h2 className="ex-name">{ex.name}</h2>
               <div className="ex-set">
                 第 {state.setIndex + 1} / {ex.sets} 组
@@ -1094,7 +1148,8 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
           </>
         )}
 
-        {cuesBlock}
+        {/* 包一层：横屏时要领单独占右栏（见 adaptive.css 的横屏栅格） */}
+        <div className="cues-wrap">{cuesBlock}</div>
         {actions}
       </div>
 

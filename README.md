@@ -1,6 +1,6 @@
 # JustDoIt · 训练记录器
 
-> 当前版本：**v1.13.3**（变更见 [CHANGELOG.md](./CHANGELOG.md)）
+> 当前版本：**v1.14.0**（变更见 [CHANGELOG.md](./CHANGELOG.md)）
 
 按《健身记录 APP 开发规划方案 v0.7》实现的 **M1 + M2 主体（Web 版）**。
 一套代码，两个产物：浏览器直接跑，加 Capacitor 壳就是 APK。
@@ -71,6 +71,9 @@ npm run test:e2e # 端到端测试（18 例：冒烟/正向/反向/异常）
 | **今日临时休息**：二次确认跳过当天，只影响本周这一天，不改方案 | v1.12 | ✅ |
 | **语音引擎入口**：跳系统「文字转语音输出」设置，含 Android 11+ 包可见性适配 | v1.12.1 | ✅ |
 | **动作单练**：只练一个动作（含替换方案）、只做它的组数，不带热身和拉伸；不污染当天进度 | v1.13 | ✅ |
+| **响应式适配层**：流式排版 `clamp(min(vw,vh))`、容器分档、横屏两栏、44px 触控热区、软键盘 inset | v1.14 | ✅ |
+| **可访问性**：弹窗 dialog 语义 + 焦点陷阱 + Esc、Toast live region、控件可读名称、焦点环、reduced-motion | v1.14 | ✅ |
+| **交互细节**：骨架屏、训练页键盘快捷键、hover 反馈、底图上传降采样 | v1.14 | ✅ |
 
 ## 目录结构
 
@@ -241,6 +244,16 @@ restEndAt    = now + restSec * 1000       // 进入休息态时
 ### 今日临时休息
 `AppData.dayOffs` 存 `{ dayPlanId, weekKey }`，按周存所以下一周自动失效，不需要清理。
 只影响今日页与周计划的显示，**不改方案**；点「还是练一下」会顺带把标记撤掉。
+
+### 响应式与可访问性（v1.14）
+尺寸策略集中在 `src/styles/adaptive.css`，排在 `global.css` 之后导入，靠同选择器后置覆盖，不用 `!important`。
+核心是**流式排版**：`clamp(48px, min(22vw, 26vh), 96px)` —— 竖屏看 `vw`，
+横屏高度不够时 `vh` 自动接管，一条规则同时解决「小屏溢出」和「横屏被裁」，不必为每个断点写一套。
+横屏（`max-height: 500px`）改用两栏 Grid 把要领挪到右栏，用 `:has()` 判断，GIF 模式不参与。
+
+可访问性三件套：`Modal` 有 `role="dialog"` + 焦点陷阱 + Esc + 焦点归还；
+Toast 常驻 `role="status"` live region（视觉层 `aria-hidden`，避免念两遍）；
+控件补 `aria-pressed` / `aria-valuetext` / `aria-current`。详见 `docs/UI-REVIEW.md`。
 
 ### 休息时长：过渡休息是下限，不是替换
 换动作时的休息 = `max(该动作的 restSec, 过渡休息)`。早先是直接用过渡休息，

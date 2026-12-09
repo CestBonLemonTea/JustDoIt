@@ -309,6 +309,7 @@ export function ImportPage({
 
           <div className="import-mode">
             <Segmented
+              label="导入方式"
               value={mode}
               options={[
                 { value: 'overwrite', label: '覆盖当前方案' },
