@@ -1,28 +1,17 @@
 import React from 'react'
 import { useApp } from '../../data/store'
-import type { Plan, TrainMode, Weekday } from '../../domain/types'
-import { TAG_META, TRAIN_MODES, WEEKDAY_LABEL, dayStatus, trainModeOf } from '../../domain/types'
-import { Segmented } from '../components'
+import type { Weekday } from '../../domain/types'
+import { TAG_META, WEEKDAY_LABEL, dayStatus } from '../../domain/types'
 import { progressOfSession, latestSessionFor, tagDistribution, totalSetsOfDay } from '../../domain/progress'
 import { formatDateCN, resetLabel, trainingWeekdayOf, weekKeyOf, weekRange } from '../../domain/week'
 
 export function WeekPage({ onOpenDay, onImport }: { onOpenDay: (weekday: Weekday) => void; onImport: () => void }) {
-  const { data, savePlan, dayOffFor, showToast } = useApp()
+  const { data, dayOffFor } = useApp()
   const resetHour = data.settings.weekResetHour
   const now = new Date()
   const today = trainingWeekdayOf(now, resetHour)
   const weekKey = weekKeyOf(now, resetHour)
   const { start, end } = weekRange(weekKey, resetHour)
-
-  const mode = trainModeOf(data.plan)
-  const modeDesc = TRAIN_MODES.find((m) => m.value === mode)?.desc ?? ''
-
-  const switchMode = (next: TrainMode) => {
-    if (next === mode) return
-    const updated: Plan = { ...data.plan, trainMode: next }
-    void savePlan(updated)
-    showToast(next === 'circuit' ? '已切换到轮转训练' : '已切换到顺序训练')
-  }
 
   return (
     <div className="screen with-tabbar">
@@ -41,18 +30,6 @@ export function WeekPage({ onOpenDay, onImport }: { onOpenDay: (weekday: Weekday
           本周 {formatDateCN(start)} – {formatDateCN(new Date(end.getTime() - 1))}
         </span>
         <span className="reset-tag">{resetLabel(resetHour)} 重置</span>
-      </div>
-
-      <div className="mode-switch">
-        <div className="ms-text">
-          <div className="ms-label">训练模式</div>
-          <div className="ms-desc">{modeDesc}</div>
-        </div>
-        <Segmented
-          value={mode}
-          options={TRAIN_MODES.map((m) => ({ value: m.value, label: m.label }))}
-          onChange={switchMode}
-        />
       </div>
 
       {data.plan.days.map((day) => {

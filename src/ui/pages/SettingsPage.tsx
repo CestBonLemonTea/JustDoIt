@@ -10,7 +10,8 @@ import { trainingWeekdayOf } from '../../domain/week'
 import { SOUND_STYLES, previewSound } from '../../platform/sound'
 import { diagnoseNotifications, sendTestNotification, openExactAlarmSetting } from '../../platform/notify'
 import { probeTts, speak, speakLoud, openTtsInstall, listZhVoices, type VoiceInfo } from '../../platform/tts'
-import { WEEKDAY_LABEL } from '../../domain/types'
+import { TRAIN_MODES, WEEKDAY_LABEL, trainModeOf } from '../../domain/types'
+import type { Plan, TrainMode } from '../../domain/types'
 import { APP_VERSION, APP_VERSION_LABEL } from '../../version'
 import { checkUpdate, openDownloadPage, type UpdateInfo } from '../../platform/update'
 import { parseBackup } from '../../data/transfer'
@@ -38,7 +39,7 @@ export function SettingsPage({
   onPersonalize: () => void
   onPlans: () => void
 }) {
-  const { data, updateSettings, restoreBackup, refresh, showToast, exportData, importData } = useApp()
+  const { data, updateSettings, restoreBackup, refresh, showToast, exportData, importData, savePlan } = useApp()
   const [section, setSection] = useState<'root' | 'training' | 'alert' | 'data' | 'about'>('root')
   const [diagOpen, setDiagOpen] = useState(false)
   const [diagText, setDiagText] = useState('检测中…')
@@ -91,6 +92,16 @@ export function SettingsPage({
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [])
+
+  /* 训练模式是方案级设置，改完立即生效；进行中的会话锁的是开练时的快照，不受影响 */
+  const mode = trainModeOf(data.plan)
+  const modeDesc = TRAIN_MODES.find((m) => m.value === mode)?.desc ?? ''
+  const switchMode = (next: TrainMode) => {
+    if (next === mode) return
+    const updated: Plan = { ...data.plan, trainMode: next }
+    void savePlan(updated)
+    showToast(next === 'circuit' ? '已切换到轮转训练' : '已切换到顺序训练')
+  }
 
   /** 打开系统语音设置；失败时给出可照着手点的路径 */
   const goInstallEngine = async () => {
@@ -172,7 +183,7 @@ export function SettingsPage({
           <div className="setting-group" style={{ marginTop: 4 }}>
             <button className="list-link" onClick={() => setSection('training')}>
               <span>训练</span>
-              <span className="right">准备倒计时 · 过渡休息 · 不息屏 ›</span>
+              <span className="right">训练模式 · 倒计时 · 过渡休息 ›</span>
             </button>
             <button className="list-link" onClick={() => setSection('alert')}>
               <span>提醒</span>
@@ -201,6 +212,18 @@ export function SettingsPage({
         <>
           <div className="section-title">训练</div>
           <div className="setting-group">
+        <div className="setting-item">
+          <div>
+            <div className="label">训练模式</div>
+            <div className="desc">{modeDesc}</div>
+          </div>
+          <Segmented
+            value={mode}
+            options={TRAIN_MODES.map((m) => ({ value: m.value, label: m.label }))}
+            onChange={switchMode}
+          />
+        </div>
+
         <div className="setting-item">
           <div>
             <div className="label">动作间过渡休息</div>

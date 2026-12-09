@@ -1792,35 +1792,6 @@ select:focus {
   font-weight: 600;
 }
 
-/* 训练模式切换：左边说明，右边分段控件 */
-.mode-switch {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-  margin-bottom: 14px;
-  border-radius: 14px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-}
-.mode-switch .ms-text {
-  min-width: 0;
-}
-.mode-switch .ms-label {
-  font-size: 13.5px;
-  font-weight: 600;
-  margin-bottom: 2px;
-}
-.mode-switch .ms-desc {
-  font-size: 11.5px;
-  color: var(--muted);
-  line-height: 1.5;
-}
-.mode-switch .segmented {
-  flex: none;
-}
-
 /* 临时休息：空心虚线灰，和「休息日」区分开 */
 .pfx-tag.is-off {
   color: var(--muted);
