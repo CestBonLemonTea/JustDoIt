@@ -25,6 +25,7 @@ import {
   skipSet,
   skippedSets,
   keepNotifyOnLeave,
+  switchSide,
   switchSubstitute,
   tick,
   timingRemainingMs,
@@ -49,8 +50,70 @@ import {
 } from '../../platform/notify'
 import { speakLoud, prewarmLoud, stopTts } from '../../platform/tts'
 import { pushBackHandler } from '../../platform/backButton'
+import { useNow } from '../useNow'
 
 const DONE_GUARD_MS = 300
+
+/* --------------------------- 只订阅时间的叶子组件 --------------------------- */
+
+/**
+ * 倒计时的数值永远由「结束时间戳 - 现在」推导，所以真正需要随时间刷新的
+ * 只有显示数字和圆环的那几个叶子。把它们单独拆出来自己订阅 useNow，
+ * 父组件就不会因为秒针流逝而整棵树重渲染。
+ *
+ * 它们都只吃原始类型（或只在阶段切换时才换引用的 state），
+ * 所以不需要 memo：父组件只在状态机真的推进时才重渲染。
+ */
+
+function LeadInNumber({ endAt }: { endAt: number | null }) {
+  const now = useNow()
+  const left = remainingMs(endAt, now)
+  const n = endAt ? Math.max(1, Math.ceil(left / 1000)) : 1
+  return (
+    <>
+      {/* key 挂在这里，数字变化时才有 pop 动画 */}
+      <div className="num" key={n}>
+        {n}
+      </div>
+      <div className="caption">准 备</div>
+    </>
+  )
+}
+
+function RestRing({ endAt, totalMs, compact }: { endAt: number | null; totalMs: number; compact: boolean }) {
+  const now = useNow()
+  const left = remainingMs(endAt, now)
+  const ratio = totalMs ? 1 - left / totalMs : 0
+  return (
+    <Ring ratio={ratio} size={compact ? 172 : 232} stroke={12}>
+      <div className="rest-clock" style={compact ? { fontSize: 34 } : undefined}>
+        {formatClock(left)}
+      </div>
+    </Ring>
+  )
+}
+
+function TimingRing({ state, target }: { state: TrainState; target: number }) {
+  const now = useNow()
+  const paused = isTimingPaused(state)
+  const left = timingRemainingMs(state, now)
+  const ratio = state.timingTotalMs ? 1 - left / state.timingTotalMs : 0
+  return (
+    <Ring ratio={ratio} size={252} stroke={13} glow={!paused}>
+      <div className="rest-clock" style={{ fontSize: 52 }}>
+        {formatClock(left)}
+      </div>
+      <div className="ex-sub">{paused ? '已暂停' : `${target} 秒`}</div>
+    </Ring>
+  )
+}
+
+/** GIF 模式下的 HUD 时钟；样式类名和暂停态跟原来一致 */
+function HudClock({ state }: { state: TrainState }) {
+  const now = useNow()
+  const paused = isTimingPaused(state)
+  return <div className={`hud-clock ${paused ? 'paused' : ''}`}>{formatClock(timingRemainingMs(state, now))}</div>
+}
 
 export function TrainPage({ session, onExit }: { session: Session; onExit: (finished: boolean) => void }) {
   const { data, saveSession, discardSession, showToast, gifUrl, recoverAsset } = useApp()
@@ -70,7 +133,6 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     return restorePhase(base, Date.now())
   })
 
-  const [now, setNow] = useState(() => Date.now())
   const [cuesOpen, setCuesOpen] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [exitConfirm, setExitConfirm] = useState(false)
@@ -90,12 +152,17 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   const savedRef = useRef<string>('')
   const gifRetriedRef = useRef(false)
 
-  /* 200ms 心跳：只刷新显示，数值永远由时间戳推导（7.4） */
+  /**
+   * 200ms 心跳：提示音 + 推进状态机。
+   *
+   * 注意这里不再 setNow —— 显示用的时间交给叶子组件自己订阅（见 useNow）。
+   * tick 在没有任何阶段变化时返回同一个 state 引用，React 会直接跳过重渲染，
+   * 所以这个 interval 只在「真的到点」那一刻才触发一次页面更新。
+   */
   useEffect(() => {
     const id = window.setInterval(() => {
       const t = Date.now()
       maybeCountdownSound(stateRef.current, t)
-      setNow(t)
       setState((s) => tick(s, t))
     }, 200)
     return () => window.clearInterval(id)
@@ -402,13 +469,8 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   const doneInEx = ex ? ex.setStatus.filter((s) => s === 'done').length : 0
   const skipInEx = ex ? ex.setStatus.filter((s) => s === 'skipped').length : 0
 
-  const timingRemaining = timingRemainingMs(state, now)
+  /** 只跟状态机有关，和秒针无关 */
   const paused = isTimingPaused(state)
-  const timingRatio = state.timingTotalMs ? 1 - timingRemaining / state.timingTotalMs : 0
-  const restRemaining = remainingMs(state.restEndAt, now)
-  const restRatio = state.restTotalMs ? 1 - restRemaining / state.restTotalMs : 0
-  const leadRemaining = remainingMs(state.leadInEndAt, now)
-  const leadNumber = state.leadInEndAt ? Math.max(1, Math.ceil(leadRemaining / 1000)) : 1
 
   /** 任何倒计时的最后 5 秒，每秒响一下（含 3-2-1 准备） */
   const maybeCountdownSound = (s: TrainState, t: number) => {
@@ -787,18 +849,13 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
           <div className="lead-set">
             第 {state.setIndex + 1} / {ex.sets} 组 · 目标 {ex.value}
             {ex.metric === 'duration' ? '秒' : ex.unitLabel}
-            {ex.perSide ? '（每侧）' : ''}
+            {ex.perSide ? (state.side === 0 ? '（左侧）' : '（右侧）') : ''}
             {state.mode === 'circuit' && ` · 第 ${currentCycle(state)} 圈`}
           </div>
           {go ? (
             <div className="go pop-in">开始</div>
           ) : (
-            <>
-              <div className="num" key={leadNumber}>
-                {leadNumber}
-              </div>
-              <div className="caption">准 备</div>
-            </>
+            <LeadInNumber endAt={state.leadInEndAt} />
           )}
         </div>
         <button className="btn ghost" onClick={() => setState((s) => cancelLeadIn(s))}>
@@ -882,11 +939,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
                   : '组间休息'}
             </div>
           )}
-          <Ring ratio={restRatio} size={showNotice ? 172 : 232} stroke={12}>
-            <div className="rest-clock" style={showNotice ? { fontSize: 34 } : undefined}>
-              {formatClock(restRemaining)}
-            </div>
-          </Ring>
+          <RestRing endAt={state.restEndAt} totalMs={state.restTotalMs} compact={showNotice} />
           <div className="rest-next">
             {state.mode === 'circuit'
               ? `下一动作：${ex.name} · 第 ${currentCycle(state)} / ${totalCycles(state)} 圈`
@@ -989,6 +1042,12 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     </>
   ) : null
 
+  /** 每侧动作还没做右侧时，给一个「换边」出口 */
+  const canSwitchSide =
+    !!ex?.perSide &&
+    state.side === 0 &&
+    ['SET_READY', 'SET_ACTIVE', 'SET_TIMING', 'SET_TIMEUP'].includes(state.phase)
+
   const actions = (
     <div className="train-actions">
       {isTiming && (
@@ -1006,6 +1065,11 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
         </button>
       )}
       <div className="btn-row">
+        {canSwitchSide && (
+          <button className="btn secondary" onClick={() => setState((s) => switchSide(s, Date.now()))}>
+            换边
+          </button>
+        )}
         <button className="btn ghost" onClick={onSkipSet}>
           跳过本组
         </button>
@@ -1057,7 +1121,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
 
               {isTiming ? (
                 <>
-                  <div className={`hud-clock ${paused ? 'paused' : ''}`}>{formatClock(timingRemaining)}</div>
+                  <HudClock state={state} />
                   <div className="hud-target">{paused ? '已暂停' : `目标 ${ex.value} 秒`}</div>
                 </>
               ) : (
@@ -1066,7 +1130,9 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
                     {ex.value}
                     <span>{unit}</span>
                   </div>
-                  <div className="hud-target">{isActive ? '进行中' : ex.perSide ? '每侧' : '目标'}</div>
+                  <div className="hud-target">
+                    {isActive ? '进行中' : ex.perSide ? (state.side === 0 ? '左侧' : '右侧') : '目标'}
+                  </div>
                 </>
               )}
             </div>
@@ -1109,6 +1175,9 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
               <h2 className="ex-name">{ex.name}</h2>
               <div className="ex-set">
                 第 {state.setIndex + 1} / {ex.sets} 组
+                {ex.perSide && (
+                  <span className="ex-side"> · {state.side === 0 ? '左侧' : '右侧'}</span>
+                )}
                 {state.mode === 'circuit' && (
                   <span className="ex-cycle">
                     {' '}
@@ -1124,19 +1193,16 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
 
             <div className="ex-center">
               {isTiming ? (
-                <Ring ratio={timingRatio} size={252} stroke={13} glow={!paused}>
-                  <div className="rest-clock" style={{ fontSize: 52 }}>
-                    {formatClock(timingRemaining)}
-                  </div>
-                  <div className="ex-sub">{paused ? '已暂停' : `${ex.value} 秒`}</div>
-                </Ring>
+                <TimingRing state={state} target={ex.value} />
               ) : (
                 <>
                   <div className="ex-target">
                     <span className="num">{ex.value}</span>
                     <span className="unit">{unit}</span>
                   </div>
-                  {ex.perSide && <div className="ex-sub">每侧</div>}
+                  {ex.perSide && (
+                    <div className="ex-sub ex-side-big">{state.side === 0 ? '左侧' : '右侧'}</div>
+                  )}
                   {isActive && (
                     <div className="ex-sub" style={{ marginTop: 10, letterSpacing: '.2em' }}>
                       进行中

@@ -80,7 +80,7 @@ export function ImportPage({
         if (!res.days.length) {
           const msg = '没有解析到任何训练动作，请检查表头是否包含「动作名称」与「方案」'
           setError(msg)
-          showToast(msg)
+          showToast(msg, 'error')
           return
         }
         setTables(res.tables)
@@ -93,7 +93,7 @@ export function ImportPage({
         if (!parsed.days.length) {
           const msg = '没有识别到「# 周一：xxx」这样的日期标题，或表格格式不匹配'
           setError(msg)
-          showToast(msg)
+          showToast(msg, 'error')
           return
         }
         setTables(null)
@@ -106,7 +106,7 @@ export function ImportPage({
     } catch (e) {
       const msg = e instanceof Error ? e.message : '解析失败'
       setError(msg)
-      showToast(msg)
+      showToast(msg, 'error')
     }
   }
 
@@ -127,7 +127,10 @@ export function ImportPage({
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
           )
         : await downloadBlob(buildTemplateMarkdown(), '训练计划导入模板.md', 'text/markdown;charset=utf-8')
-    showToast(saveHint(res, kind === 'xlsx' ? '训练计划导入模板.xlsx' : '训练计划导入模板.md'))
+    showToast(
+      saveHint(res, kind === 'xlsx' ? '训练计划导入模板.xlsx' : '训练计划导入模板.md'),
+      res.ok ? 'success' : 'error',
+    )
   }
 
   const applyMapping = () => {
@@ -136,7 +139,7 @@ export function ImportPage({
     if (!next.days.length) {
       const msg = '映射后仍没有动作，请确认「动作名称」与「方案」已正确映射'
       setError(msg)
-      showToast(msg)
+      showToast(msg, 'error')
       return
     }
     setDoc(next)
@@ -156,7 +159,10 @@ export function ImportPage({
     if (!plan) return
     await importPlan({ ...plan, name: planName || plan.name }, mode)
     setConfirmOpen(false)
-    showToast(mode === 'new' ? `已新建方案 · ${totalExercises} 个动作` : `已导入 ${totalExercises} 个动作`)
+    showToast(
+      mode === 'new' ? `已新建方案 · ${totalExercises} 个动作` : `已导入 ${totalExercises} 个动作`,
+      'success',
+    )
     onDone()
   }
 
@@ -438,7 +444,7 @@ export function ImportPage({
               if (!parsed.days.length) {
                 const msg = '没有识别到日期标题或表格，请检查格式'
                 setError(msg)
-                showToast(msg)
+                showToast(msg, 'error')
                 setPasteOpen(false)
                 return
               }

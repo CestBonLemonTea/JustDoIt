@@ -1,6 +1,6 @@
 # JustDoIt · 训练记录器
 
-> 当前版本：**v1.14.0**（变更见 [CHANGELOG.md](./CHANGELOG.md)）
+> 当前版本：**v1.15.0**（变更见 [CHANGELOG.md](./CHANGELOG.md)）
 
 按《健身记录 APP 开发规划方案 v0.7》实现的 **M1 + M2 主体（Web 版）**。
 一套代码，两个产物：浏览器直接跑，加 Capacitor 壳就是 APK。
@@ -21,7 +21,7 @@ cd .. && npm run apk    # 产出 JustDoIt-debug_v<版本>.apk，并清理旧包
 npm install
 npm run dev      # http://127.0.0.1:5178
 npm run build    # 产物在 dist/，静态托管即可（手机浏览器直接访问）
-npm test         # 领域逻辑单测（129 例）
+npm test         # 领域逻辑单测（137 例）
 npm run test:e2e # 端到端测试（18 例：冒烟/正向/反向/异常）
 ```
 
@@ -74,6 +74,8 @@ npm run test:e2e # 端到端测试（18 例：冒烟/正向/反向/异常）
 | **响应式适配层**：流式排版 `clamp(min(vw,vh))`、容器分档、横屏两栏、44px 触控热区、软键盘 inset | v1.14 | ✅ |
 | **可访问性**：弹窗 dialog 语义 + 焦点陷阱 + Esc、Toast live region、控件可读名称、焦点环、reduced-motion | v1.14 | ✅ |
 | **交互细节**：骨架屏、训练页键盘快捷键、hover 反馈、底图上传降采样 | v1.14 | ✅ |
+| **每侧动作换边**：一组 = 左 + 右，到点自动换边或手动切，组数不翻倍 | v1.15 | ✅ |
+| **每侧动作换边**：一组 = 左 + 右，到点自动换边或手动切，组数不翻倍 | v1.15 | ✅ |
 
 ## 目录结构
 
@@ -244,6 +246,28 @@ restEndAt    = now + restSec * 1000       // 进入休息态时
 ### 今日临时休息
 `AppData.dayOffs` 存 `{ dayPlanId, weekKey }`，按周存所以下一周自动失效，不需要清理。
 只影响今日页与周计划的显示，**不改方案**；点「还是练一下」会顺带把标记撤掉。
+
+### 每侧动作的换边（v1.15）
+`TrainState.side`（0 = 左侧 / 1 = 右侧）。一组 = 左 + 右，**只有右侧做完才算这组完成**，
+所以「每侧 3 组」仍是 3 组，不会翻倍成 6 组。
+
+`completeSet` 在左侧时只调 `switchSide()`：不写 `done`、不推进坐标。
+左侧计时到点后 `tick` 会在 `SIDE_SWITCH_DELAY_MS`（2.5s，留给提示音）后自动换边；
+「换边」按钮随时可点，`switchSide()` 幂等，已经在右侧就原样返回。
+
+坑：`advanceAfterSet` 是直接改 `exIndex/setIndex` 的，不走 `goToNextPending`，
+新的一组要记得把 `side` 归零，否则会从右侧开始。
+
+### 每侧动作的换边（v1.15）
+`TrainState.side`（0 = 左侧 / 1 = 右侧）。一组 = 左 + 右，**只有右侧做完才算这组完成**，
+所以「每侧 3 组」仍是 3 组，不会翻倍成 6 组。
+
+`completeSet` 在左侧时只调 `switchSide()`：不写 `done`、不推进坐标。
+左侧计时到点后 `tick` 会在 `SIDE_SWITCH_DELAY_MS`（2.5s，留给提示音）后自动换边；
+「换边」按钮随时可点，`switchSide()` 幂等，已经在右侧就原样返回。
+
+坑：`advanceAfterSet` 是直接改 `exIndex/setIndex` 的，不走 `goToNextPending`，
+新的一组要记得把 `side` 归零，否则会从右侧开始。
 
 ### 响应式与可访问性（v1.14）
 尺寸策略集中在 `src/styles/adaptive.css`，排在 `global.css` 之后导入，靠同选择器后置覆盖，不用 `!important`。

@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Tag } from '../domain/types'
 import { TAG_META } from '../domain/types'
+import type { ToastTone } from '../data/store'
 import { pushBackHandler } from '../platform/backButton'
 
 /**
@@ -297,18 +298,37 @@ export function Modal({
  * 原来的实现有两个问题：
  *   - 没有 aria-live，读屏用户完全感知不到「已保存 / 保存失败」；
  *   - 提示消失后节点被卸载，live region 也随之消失，消息就更念不出来了。
- * 现在固定保留一个只读给读屏的 live region，可见的 toast 标记 aria-hidden，
+ * 现在固定保留只读给读屏的 live region，可见的 toast 标记 aria-hidden，
  * 避免同一条消息被念两遍。
+ *
+ * 语气分成三种：
+ *   - info 中性通知，polite；
+ *   - success 成功，polite（不需要打断用户）；
+ *   - error 失败，用独立的 role="alert"（assertive）立刻播报 —— 失败必须打断，
+ *     否则用户会以为操作成功了。
+ * 两个 live region 都常驻 DOM，只切换往哪个里塞文本：动态改 role 有些读屏不会重新播报。
  */
-export function Toast({ message }: { message: string | null }) {
+export function Toast({
+  message,
+  tone = 'info',
+}: {
+  message: string | null
+  tone?: ToastTone
+}) {
+  const isError = tone === 'error'
+  const icon = tone === 'success' ? '✓' : tone === 'error' ? '!' : null
   return (
     <>
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-        {message ?? ''}
+        {!isError ? message ?? '' : ''}
+      </div>
+      <div className="sr-only" role="alert" aria-atomic="true">
+        {isError ? message ?? '' : ''}
       </div>
       {message && (
-        <div className="toast" aria-hidden="true">
-          {message}
+        <div className={`toast ${tone}`} aria-hidden="true">
+          {icon && <span className="toast-ico">{icon}</span>}
+          <span className="toast-text">{message}</span>
         </div>
       )}
     </>

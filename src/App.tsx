@@ -17,6 +17,7 @@ import { TrainPage } from './ui/pages/TrainPage'
 import { Toast, Modal, AppSkeleton } from './ui/components'
 import { setRootBackHandler, initHardwareBack, setExitHintHandler } from './platform/backButton'
 import { useKeyboardInset } from './ui/useKeyboardInset'
+import { useScrollMemory } from './ui/useScrollMemory'
 
 type Tab = 'today' | 'week' | 'history' | 'settings'
 type Route =
@@ -34,8 +35,21 @@ const TABS: Array<{ key: Tab; label: string; icon: string }> = [
   { key: 'settings', label: '设置', icon: '⚙' },
 ]
 
+/**
+ * 滚动记忆用的路由 key。
+ * 每个 tab 各自一份（切走再切回来要回到原位）；编辑器按星期分开，
+ * 否则从周一和周三进来会共用同一个位置；导入页带不带 mode 都算同一页。
+ * 训练页返回 null：全屏页每次都应该从顶部开始。
+ */
+function scrollKeyOf(r: Route): string | null {
+  if (r.name === 'train') return null
+  if (r.name === 'editor') return `editor:${r.weekday}`
+  return r.name
+}
+
 export default function App() {
-  const { data, ready, toast, saveSession, activeSessionFor, showToast, bgUrl, sweepStaleSessions } = useApp()
+  const { data, ready, toast, toastTone, saveSession, activeSessionFor, showToast, bgUrl, sweepStaleSessions } =
+    useApp()
   const [stack, setStack] = useState<Route[]>([{ name: 'today' }])
   const [pickerOpen, setPickerOpen] = useState(false)
   const route = stack[stack.length - 1]
@@ -44,6 +58,9 @@ export default function App() {
 
   // 软键盘弹起时给页面留出空间，避免输入框被键盘盖住
   useKeyboardInset()
+
+  // 按路由记住 / 恢复 .screen 的滚动位置（返回、切 tab 都不会跳回顶部）
+  useScrollMemory(scrollKeyOf(route))
 
   /**
    * 让浏览器/读屏知道当前在哪个页面。
@@ -122,7 +139,7 @@ export default function App() {
       )
       if (other) {
         setPickerOpen(false)
-        showToast(`「${other.snapshot.dayTitle}」还没结束，先退出它再换`)
+        showToast(`「${other.snapshot.dayTitle}」还没结束，先退出它再换`, 'error')
         return
       }
       const session = createSession(data.plan, day, data.settings, wk)
@@ -147,7 +164,7 @@ export default function App() {
       const sessions = swept ?? data.sessions
       const busy = sessions.find((s) => isTrainingNow(s))
       if (busy) {
-        showToast(`「${busy.snapshot.dayTitle}」还没结束，先退出再开新的`)
+        showToast(`「${busy.snapshot.dayTitle}」还没结束，先退出再开新的`, 'error')
         return
       }
       const wk = weekKeyOf(new Date(), data.settings.weekResetHour)
@@ -324,7 +341,7 @@ export default function App() {
         </div>
       </Modal>
 
-      <Toast message={toast} />
+      <Toast message={toast} tone={toastTone} />
     </div>
   )
 }

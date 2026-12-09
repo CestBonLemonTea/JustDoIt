@@ -32,11 +32,26 @@ function uniqueName(name: string, plans: Plan[]): string {
   return `${base} ${i}`
 }
 
+/**
+ * 提示语气。
+ *
+ * 之前所有提示都是同一副灰底白字，于是「已保存」和「保存失败」视觉同权，
+ * 用户扫一眼分不出轻重，失败信息被当成普通通知划过去。
+ * 这里把语气提成显式参数，让调用点必须表态：这条到底是成功了、出错了，还是中性通知。
+ */
+export type ToastTone = 'info' | 'success' | 'error'
+
 interface AppContextValue {
   data: AppData
   ready: boolean
   toast: string | null
-  showToast: (msg: string, ms?: number) => void
+  /**
+   * 与 toast 配对使用。
+   * 拆成两个字段而不是一个对象，是为了不破坏已有调用点（页面只透传 message），
+   * 由 App 负责把两者一起交给 Toast 组件。
+   */
+  toastTone: ToastTone
+  showToast: (msg: string, tone?: ToastTone) => void
   refresh: () => Promise<void>
   savePlan: (plan: Plan) => Promise<void>
   /** 导入：overwrite 覆盖当前方案，new 另存为新方案 */
@@ -90,6 +105,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   })
   const [ready, setReady] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
+  const [toastTone, setToastTone] = useState<ToastTone>('info')
   const [bgUrl, setBgUrl] = useState<string | null>(null)
   const [gifUrl, setGifUrl] = useState<string | null>(null)
   const urlsRef = useRef<{ bg: string | null; gif: string | null }>({ bg: null, gif: null })
@@ -153,8 +169,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     applyBackgroundImage(bgUrl)
   }, [bgUrl])
 
-  const showToast = useCallback((msg: string, ms = 2600) => {
+  const showToast = useCallback((msg: string, tone: ToastTone = 'info') => {
     setToast(msg)
+    setToastTone(tone)
+    // 报错通常更长、更需要读完，多留 800ms；成功提示可以短一点，不挡视线
+    const ms = tone === 'error' ? 3400 : 2400
     if (toastTimer.current) window.clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setToast(null), ms)
   }, [])
@@ -309,7 +328,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const exportData = useCallback(async () => {
     const backup = buildBackup(dataRef.current)
     const res = await downloadBlob(JSON.stringify(backup, null, 2), backupFilename(), 'application/json')
-    showToast(saveHint(res, backupFilename()))
+    showToast(saveHint(res, backupFilename()), res.ok ? 'success' : 'error')
   }, [showToast])
 
   const importData = useCallback(async (text: string, mode: 'merge' | 'replace') => {
@@ -401,16 +420,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const uploadAsset = useCallback(async (kind: AssetKind, file: File): Promise<boolean> => {
     const limit = kind === 'gif' ? MAX_GIF_BYTES : MAX_BG_BYTES
     if (file.size > limit) {
-      showToast(`文件超过 ${mbLabel(limit)}，换个小一点的`)
+      showToast(`文件超过 ${mbLabel(limit)}，换个小一点的`, 'error')
       return false
     }
     if (kind === 'gif' && !/gif$/i.test(file.type) && !/\.gif$/i.test(file.name)) {
-      showToast('GIF 模式只支持 .gif 动图')
+      showToast('GIF 模式只支持 .gif 动图', 'error')
       return false
     }
     // 底图只收静态图：动图会一直解码，滚动时掉帧明显
     if (kind === 'bg' && (/gif$/i.test(file.type) || /\.gif$/i.test(file.name))) {
-      showToast('底图只支持静态图片（JPG / PNG / WebP）')
+      showToast('底图只支持静态图片（JPG / PNG / WebP）', 'error')
       return false
     }
     try {
@@ -427,10 +446,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (kind === 'bg') setBgUrl(url)
       else setGifUrl(url)
       if (old) URL.revokeObjectURL(old)
-      showToast(kind === 'gif' ? 'GIF 已保存' : shrunk ? '底图已更新（已自动压缩）' : '底图已更新')
+      showToast(
+        kind === 'gif' ? 'GIF 已保存' : shrunk ? '底图已更新（已自动压缩）' : '底图已更新',
+        'success',
+      )
       return true
     } catch {
-      showToast('保存失败：本机存储空间不足')
+      showToast('保存失败：本机存储空间不足', 'error')
       return false
     }
   }, [showToast])
@@ -449,7 +471,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await storage.saveSettings(settings)
       setData({ ...current, settings })
     }
-    showToast(kind === 'gif' ? 'GIF 已移除' : '底图已移除')
+    showToast(kind === 'gif' ? 'GIF 已移除' : '底图已移除', 'success')
   }, [showToast])
 
   /**
@@ -584,6 +606,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       data,
       ready,
       toast,
+      toastTone,
       showToast,
       refresh,
       savePlan,
@@ -615,6 +638,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       data,
       ready,
       toast,
+      toastTone,
       showToast,
       refresh,
       savePlan,

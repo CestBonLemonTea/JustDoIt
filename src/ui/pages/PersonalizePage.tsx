@@ -170,7 +170,7 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
               e.target.value = ''
               if (!f) return
               if (f.size > MAX_BG_BYTES) {
-                showToast('图片超过 8MB，先压缩一下')
+                showToast('图片超过 8MB，先压缩一下', 'error')
                 return
               }
               await uploadAsset('bg', f)
@@ -253,7 +253,7 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
             checked={p.gifMode && !!gifUrl}
             onChange={(v) => {
               if (v && !gifUrl) {
-                showToast('先上传一个 GIF')
+                showToast('先上传一个 GIF', 'error')
                 gifInput.current?.click()
                 return
               }
@@ -308,7 +308,7 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
               e.target.value = ''
               if (!f) return
               if (f.size > MAX_GIF_BYTES) {
-                showToast(`GIF 超过 ${mbLabel(MAX_GIF_BYTES)}，先压缩一下`)
+                showToast(`GIF 超过 ${mbLabel(MAX_GIF_BYTES)}，先压缩一下`, 'error')
                 return
               }
               const ok = await uploadAsset('gif', f)
@@ -351,7 +351,7 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
               : { bgPosX: nx, bgPosY: ny, bgZoom: nz },
           )
           setCropKind(null)
-          showToast('显示区域已保存')
+          showToast('显示区域已保存', 'success')
         }}
       />
     </div>

@@ -244,10 +244,8 @@ html {
   .ex-sub {
     display: none;
   }
-  /* 同理，提高优先级压过文件后面的通用 .gif-stage img 规则 */
-  .train .gif-stage img {
-    max-height: 40vh;
-  }
+  /* 横屏的动图高度不能再用 vh 写死：.gif-stage 本身已经是剩余空间，
+     再叠一个 40vh 会在矮屏上算出比容器还高的值，图片溢出盖住标题 */
   .train-actions {
     margin-top: 8px;
   }
@@ -450,21 +448,27 @@ select:focus-visible {
 
 /* ---------------------------- 图片自适应 ---------------------------- */
 /*
- * 训练动图和底图都来自用户上传，尺寸不可控：
- * 统一用 contain 保证完整可见，并给一个可预测的最大高度，
- * 避免超长图把整页撑开。
+ * 这里的图片都来自用户上传，尺寸不可控，但**不能**靠 height:auto 或 vh 上限去「兜」：
+ *
+ *   - .crop-frame 的拖动/缩放是用 object-position 百分比算的，图片必须铺满容器，
+ *     一旦 height:auto 就整块错位；
+ *   - .thumb 是 92px 固定高度的封面缩略图，靠 object-fit: cover 裁切；
+ *   - .gif-stage 是 flex:1 的「剩余空间」，图片必须用 max-height:100% 跟随容器。
+ *     之前这里写死 max-height: min(60vh, 520px)，在 1080 高的机器上算出 648px，
+ *     比容器还高，居中溢出后直接把上面的动作名和目标值盖住了。
+ *
+ * 结论：尺寸交给各自的容器决定，这里只保留「不超出容器宽度」这一条底线。
  */
 .gif-stage img,
 .thumb img,
 .crop-frame img,
 .preview-gif {
   max-width: 100%;
-  height: auto;
 }
 
-.gif-stage img {
-  max-height: min(60vh, 520px);
-  object-fit: contain;
+/* 双保险：即使图片比例极端，也只会在动图区域内被裁掉，不会压到文字上 */
+.gif-stage {
+  overflow: hidden;
 }
 
 /* ---------------------------- 无障碍工具类 ---------------------------- */

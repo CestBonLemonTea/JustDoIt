@@ -19,8 +19,11 @@ import {
   pauseTiming,
   plus15,
   resumeTiming,
+  SIDE_SWITCH_DELAY_MS,
   skipExercise,
   skipRest,
+  skipSet,
+  switchSide,
   skippedSets,
   tick,
   timingRemainingMs,
@@ -1306,5 +1309,133 @@ describe('单练：只练一个动作', () => {
     expect(latestSessionFor([full, solo], 'day-1', 'w')?.id).toBe(full.id)
     // 只有单练时，当天没有可展示的整套进度
     expect(latestSessionFor([solo], 'day-1', 'w')).toBeUndefined()
+  })
+})
+
+/* ------------------------------ 每侧动作（v1.15） ------------------------------ */
+
+describe('每侧动作：换边', () => {
+  const OPTS = {
+    weekKey: '2026-11-30',
+    transitionRestSec: 60,
+    vibrateOnTimeUp: false,
+    soundOn: false,
+    startedAt: 0,
+  }
+
+  const sideSnap = (metric: 'duration' | 'reps', value: number, sets = 2): SessionSnapshot => ({
+    planId: 'p',
+    planName: '每侧',
+    dayTitle: '每侧',
+    weekday: 1,
+    mode: 'sequence',
+    exercises: [
+      {
+        exerciseId: 'e1',
+        name: '侧平板支撑',
+        tag: '训练',
+        metric,
+        value,
+        unitLabel: metric === 'duration' ? '秒' : '次',
+        sets,
+        restSec: 0,
+        leadInSec: 0,
+        perSide: true,
+        rawScheme: `${value}${metric === 'duration' ? '秒' : '次'}×${sets}组`,
+        cues: '',
+        substitutes: [],
+      },
+    ],
+  })
+
+  it('左侧做完只换边：不推进组数，也不算这组完成', () => {
+    let st = begin(createTrainState(sideSnap('reps', 10), OPTS), 0)
+    expect(st.phase).toBe('SET_ACTIVE')
+    st = completeSet(st, 1000)
+    expect(st.side).toBe(1)
+    expect(st.setIndex).toBe(0)
+    expect(st.phase).toBe('SET_READY')
+    expect(st.exercises[0].setStatus[0]).toBe('pending')
+  })
+
+  it('右侧做完才算一组完成，下一组回到左侧', () => {
+    let st = begin(createTrainState(sideSnap('reps', 10), OPTS), 0)
+    st = completeSet(st, 1000) // 左侧
+    st = completeSet(begin(st, 2000), 3000) // 右侧
+    expect(st.exercises[0].setStatus[0]).toBe('done')
+    expect(st.setIndex).toBe(1)
+    expect(st.side).toBe(0)
+  })
+
+  it('计时到点后自动换边，组数不变', () => {
+    let st = begin(createTrainState(sideSnap('duration', 30), OPTS), 0)
+    expect(st.phase).toBe('SET_TIMING')
+    st = tick(st, 30_000)
+    expect(st.phase).toBe('SET_TIMEUP')
+    expect(st.side).toBe(0)
+    // 余量没到之前不换，让提示音先响完
+    st = tick(st, 30_000 + SIDE_SWITCH_DELAY_MS - 1)
+    expect(st.side).toBe(0)
+    st = tick(st, 30_000 + SIDE_SWITCH_DELAY_MS)
+    expect(st.side).toBe(1)
+    expect(st.phase).toBe('SET_READY')
+    expect(st.setIndex).toBe(0)
+  })
+
+  it('手动换边：随时可换，重复点不会出错', () => {
+    let st = begin(createTrainState(sideSnap('duration', 30), OPTS), 0)
+    st = switchSide(st, 5000)
+    expect(st.side).toBe(1)
+    expect(st.phase).toBe('SET_READY')
+    // 已经是右侧，再点无效
+    expect(switchSide(st, 6000).side).toBe(1)
+  })
+
+  it('左侧时跳过本组：整组跳过（不是只跳过左半边），下一组仍从左侧开始', () => {
+    let st = begin(createTrainState(sideSnap('reps', 10), OPTS), 0)
+    expect(st.side).toBe(0)
+    st = skipSet(st, 1000)
+    expect(st.exercises[0].setStatus[0]).toBe('skipped')
+    expect(st.setIndex).toBe(1)
+    expect(st.side).toBe(0)
+  })
+
+  it('右侧时跳过本组：同样整组跳过，且不会把左半边算成完成', () => {
+    let st = begin(createTrainState(sideSnap('reps', 10), OPTS), 0)
+    st = switchSide(st, 500) // 先换到右侧
+    expect(st.side).toBe(1)
+    st = skipSet(begin(st, 1000), 2000)
+    expect(st.exercises[0].setStatus[0]).toBe('skipped')
+    expect(st.setIndex).toBe(1)
+    expect(st.side).toBe(0)
+  })
+
+  it('跳过动作：整组全跳过，下一个动作从左侧开始', () => {
+    const two = sideSnap('reps', 10)
+    const snap2: SessionSnapshot = {
+      ...two,
+      exercises: [
+        { ...two.exercises[0], sets: 2 },
+        { ...two.exercises[0], exerciseId: 'e2', name: '单腿臀桥', sets: 2 },
+      ],
+    }
+    let st = begin(createTrainState(snap2, OPTS), 0)
+    st = switchSide(st, 500) // 做到右侧再跳过
+    st = skipExercise(st, 1000)
+    expect(st.exercises[0].setStatus).toEqual(['skipped', 'skipped'])
+    expect(st.exIndex).toBe(1)
+    expect(st.setIndex).toBe(0)
+    expect(st.side).toBe(0)
+  })
+
+  it('非每侧动作不受影响：一次完成直接推进', () => {
+    const plain: SessionSnapshot = {
+      ...sideSnap('reps', 10),
+      exercises: [{ ...sideSnap('reps', 10).exercises[0], perSide: false }],
+    }
+    let st = begin(createTrainState(plain, OPTS), 0)
+    st = completeSet(st, 1000)
+    expect(st.setIndex).toBe(1)
+    expect(st.exercises[0].setStatus[0]).toBe('done')
   })
 })

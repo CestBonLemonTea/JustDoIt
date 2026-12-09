@@ -28,14 +28,14 @@ export function PlansPage({
     if (!renaming) return
     await renamePlan(renaming.id, renameText)
     setRenaming(null)
-    showToast('已重命名')
+    showToast('已重命名', 'success')
   }
 
   const doDelete = async () => {
     if (!deleting) return
     const ok = await deletePlan(deleting.id)
     setDeleting(null)
-    showToast(ok ? '方案已删除' : '至少保留一个方案')
+    showToast(ok ? '方案已删除' : '至少保留一个方案', ok ? 'success' : 'error')
   }
 
   return (
@@ -74,7 +74,7 @@ export function PlansPage({
                   className="plan-btn primary"
                   onClick={async () => {
                     await switchPlan(p.id)
-                    showToast(`已切换到「${p.name}」`)
+                    showToast(`已切换到「${p.name}」`, 'success')
                   }}
                 >
                   切换
@@ -93,7 +93,7 @@ export function PlansPage({
                 className="plan-btn"
                 onClick={async () => {
                   await duplicatePlan(p.id)
-                  showToast('已复制并切换')
+                  showToast('已复制并切换', 'success')
                 }}
               >
                 复制

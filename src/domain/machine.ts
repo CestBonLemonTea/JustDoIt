@@ -50,6 +50,11 @@ export interface TrainState {
   exercises: RTExercise[]
   exIndex: number
   setIndex: number
+  /**
+   * 每侧动作做到哪一侧：0 = 左侧，1 = 右侧。
+   * 一组 = 左侧 + 右侧，只有右侧做完才算这组完成（进度仍按组算，不会翻倍）。
+   */
+  side: 0 | 1
   startedAt: number
   endedAt: number | null
   leadInEndAt: number | null
@@ -133,6 +138,7 @@ export function createTrainState(
     exercises,
     exIndex: first?.ex ?? 0,
     setIndex: first?.set ?? 0,
+    side: 0,
     startedAt: opts.startedAt ?? Date.now(),
     endedAt: first ? null : Date.now(),
     leadInEndAt: null,
@@ -296,6 +302,8 @@ function goToNextPending(s: TrainState, now: number, fromEx: number, fromSet: nu
   }
   s.exIndex = next.ex
   s.setIndex = next.set
+  // 新的一组从左侧开始
+  s.side = 0
   s.phase = 'SET_READY'
   return s
 }
@@ -323,6 +331,8 @@ function advanceAfterSet(s: TrainState, now: number): TrainState {
    * 刚做完一组力竭的训练，恢复时间不该因为「要换动作了」反而变短。
    * 过渡休息的定位改成「换动作时的最短休息」：只会加长，不会缩短。
    */
+  // 新的一组永远从左侧开始（advanceAfterSet 直接改索引，不走 goToNextPending）
+  s.side = 0
   const crossedCycle = s.mode === 'circuit' && next.set > s.setIndex
   const isTransition = s.mode === 'circuit' ? crossedCycle : !sameExercise
   const restSec = isTransition ? Math.max(cur.restSec, s.transitionRestSec) : cur.restSec
@@ -402,13 +412,57 @@ export function tick(s: TrainState, now: number): TrainState {
     n.phase = 'REST_ALARM'
     return n
   }
+  /**
+   * 每侧动作：左侧到点后自动换边。
+   * 留 2.5 秒余量，让「时间到」的提示音和震动先响完，再切到右侧就绪态。
+   */
+  if (s.phase === 'SET_TIMEUP' && s.timeUpAt !== null) {
+    const ex = s.exercises[s.exIndex]
+    if (ex?.perSide && s.side === 0 && now - s.timeUpAt >= SIDE_SWITCH_DELAY_MS) {
+      return switchSide(s, now)
+    }
+  }
   return s
+}
+
+/** 每侧动作：计时到点后留给提示音的余量，之后自动换到另一侧 */
+export const SIDE_SWITCH_DELAY_MS = 2500
+
+/**
+ * 换到另一侧（左侧 → 右侧）。
+ *
+ * 只在「每侧动作 + 当前还在左侧」时有效，其余情况原样返回，
+ * 所以调用方不需要自己判断，直接绑到按钮上就行。
+ */
+export function switchSide(s: TrainState, now: number): TrainState {
+  const ex = s.exercises[s.exIndex]
+  if (!ex?.perSide || s.side === 1) return s
+  const allowed: Phase[] = ['SET_READY', 'SET_ACTIVE', 'SET_TIMING', 'SET_TIMEUP']
+  if (!allowed.includes(s.phase)) return s
+
+  const n = clone(s)
+  n.side = 1
+  n.phase = 'SET_READY'
+  n.leadInEndAt = null
+  n.leadInGoAt = null
+  n.timingEndAt = null
+  n.timingTotalMs = 0
+  n.timingPausedAt = null
+  n.pausedRemainingMs = 0
+  n.timeUpAt = null
+  return n
 }
 
 export function completeSet(s: TrainState, now: number): TrainState {
   if (!['SET_ACTIVE', 'SET_TIMING', 'SET_TIMEUP'].includes(s.phase)) return s
   const n = clone(s)
   const ex = n.exercises[n.exIndex]
+  /**
+   * 每侧动作：左侧做完只算「这一侧完成」，整组还没结束 ——
+   * 不写 done、不推进坐标，直接换到右侧就绪态等用户开始。
+   * 这样「每侧 3 组」仍然是 3 组，不会变成 6 组。
+   */
+  if (ex.perSide && n.side === 0) return switchSide(n, now)
   ex.setStatus[n.setIndex] = 'done'
   ex.setCompletedAt[n.setIndex] = now
   if (ex.setStartedAt[n.setIndex] == null) ex.setStartedAt[n.setIndex] = now

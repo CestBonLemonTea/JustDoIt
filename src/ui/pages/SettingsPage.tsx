@@ -57,11 +57,11 @@ export function SettingsPage({
     const r = await checkUpdate(APP_VERSION)
     setChecking(false)
     if (r.error) {
-      if (!silent) showToast(r.error)
+      if (!silent) showToast(r.error, 'error')
       return
     }
     if (!r.latest) {
-      if (!silent) showToast('已是最新版本 ' + APP_VERSION_LABEL)
+      if (!silent) showToast('已是最新版本 ' + APP_VERSION_LABEL, 'success')
       return
     }
     setUpdateInfo(r.latest)
@@ -101,20 +101,21 @@ export function SettingsPage({
     if (next === mode) return
     const updated: Plan = { ...data.plan, trainMode: next }
     void savePlan(updated)
-    showToast(next === 'circuit' ? '已切换到轮转训练' : '已切换到顺序训练')
+    showToast(next === 'circuit' ? '已切换到轮转训练' : '已切换到顺序训练', 'success')
   }
 
   /** 打开系统语音设置；失败时给出可照着手点的路径 */
   const goInstallEngine = async () => {
     const r = await openTtsInstall()
     if (!r.ok) {
-      showToast('打不开系统语音设置，请手动到「设置 → 其他设置 → 文字转语音」')
+      showToast('打不开系统语音设置，请手动到「设置 → 其他设置 → 文字转语音」', 'error')
       return
     }
     showToast(
       r.exact
         ? '已打开语音设置，装好引擎后返回这里会自动刷新'
         : '已打开设置，请找「文字转语音输出」',
+      'success',
     )
   }
   const [confirmRestore, setConfirmRestore] = useState<string | null>(null)
@@ -126,7 +127,7 @@ export function SettingsPage({
     if (!confirmRestore) return
     const ok = await restoreBackup(confirmRestore)
     setConfirmRestore(null)
-    showToast(ok ? '已恢复备份' : '备份不存在')
+    showToast(ok ? '已恢复备份' : '备份不存在', ok ? 'success' : 'error')
   }
 
   const doClear = async () => {
@@ -135,7 +136,7 @@ export function SettingsPage({
     await storage.saveBackups([])
     await refresh()
     setConfirmClear(false)
-    showToast('已清空训练数据')
+    showToast('已清空训练数据', 'success')
   }
 
   /* 打开「关于」时静默查一次，有新版本才弹窗 */
@@ -162,7 +163,10 @@ export function SettingsPage({
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
           )
         : await downloadBlob(buildTemplateMarkdown(), '训练计划导入模板.md', 'text/markdown;charset=utf-8')
-    showToast(saveHint(res, kind === 'xlsx' ? '训练计划导入模板.xlsx' : '训练计划导入模板.md'))
+    showToast(
+      saveHint(res, kind === 'xlsx' ? '训练计划导入模板.xlsx' : '训练计划导入模板.md'),
+      res.ok ? 'success' : 'error',
+    )
   }
 
   return (
@@ -388,7 +392,7 @@ export function SettingsPage({
                 const r = await probeTts()
                 setTts({ zh: r.zh, detail: r.detail })
                 if (!r.zh) {
-                  showToast('系统语音引擎不支持中文，试试下面的「安装语音引擎」')
+                  showToast('系统语音引擎不支持中文，试试下面的「安装语音引擎」', 'error')
                   return
                 }
                 const ok = await speakLoud('深蹲，第 2 组，10 次。休息 60 秒', {
@@ -398,7 +402,7 @@ export function SettingsPage({
                 if (!ok) {
                   // 引擎声称支持中文，但语音包没下载 —— 只有试听能暴露出来
                   setTts({ zh: false, detail: '引擎支持中文，但语音包没下载（试听失败）' })
-                  showToast('播报失败：语音包可能没下载，点下面的「安装语音引擎」')
+                  showToast('播报失败：语音包可能没下载，点下面的「安装语音引擎」', 'error')
                 }
               }}
             >
@@ -558,7 +562,7 @@ export function SettingsPage({
           const text = await f.text()
           const parsed = parseBackup(text)
           if (!parsed.ok) {
-            showToast(parsed.error)
+            showToast(parsed.error, 'error')
             return
           }
           setPending({
@@ -637,7 +641,7 @@ export function SettingsPage({
               if (!pending) return
               const r = await importData(pending.text, 'merge')
               setPending(null)
-              showToast(r.message)
+              showToast(r.message, r.ok ? 'success' : 'error')
             }}
           >
             合并导入
@@ -648,7 +652,7 @@ export function SettingsPage({
               if (!pending) return
               const r = await importData(pending.text, 'replace')
               setPending(null)
-              showToast(r.message)
+              showToast(r.message, r.ok ? 'success' : 'error')
             }}
           >
             覆盖导入
@@ -735,7 +739,7 @@ export function SettingsPage({
                     rate: s.ttsRate,
                     voice: v.uri,
                   })
-                  if (!ok && !v.local) showToast('这个音色需要联网，当前播不出来')
+                  if (!ok && !v.local) showToast('这个音色需要联网，当前播不出来', 'error')
                 }}
               >
                 <span className="v-name">{v.label}</span>
@@ -758,7 +762,7 @@ export function SettingsPage({
             className="btn secondary"
             onClick={async () => {
               const ok = await copyText(diagText)
-              showToast(ok ? '日志已复制，可以直接粘贴发我' : '复制失败，请长按文本手动选择')
+              showToast(ok ? '日志已复制，可以直接粘贴发我' : '复制失败，请长按文本手动选择', ok ? 'success' : 'error')
             }}
           >
             复制日志
@@ -775,6 +779,7 @@ export function SettingsPage({
                     : r.reason === 'no-permission'
                       ? '通知权限未允许，去系统设置开启'
                       : '发送失败：' + (r.detail ?? r.reason ?? '未知'),
+                r.ok ? 'success' : 'error',
               )
             }}
           >

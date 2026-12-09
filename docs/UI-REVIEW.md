@@ -139,7 +139,19 @@ root.style.setProperty('--kb', `${inset > 80 ? Math.round(inset) : 0}px`)
 {message && <div className="toast" aria-hidden="true">{message}</div>}
 ```
 
-**另一个问题：** 成功和失败用同一种样式（灰底白字）。「底图已更新」和「保存失败：本机存储空间不足」长得一样，用户扫一眼分不出轻重。建议给 `showToast` 增加 `tone` 参数（info / success / error），失败态用红色左边框 + 图标——需要改 `store.tsx` 的签名和 30 多处调用，本次未动，列为 P2。
+**另一个问题（已修）：** 成功和失败原来用同一种样式（灰底白字）。「底图已更新」和「保存失败：本机存储空间不足」长得一样，用户扫一眼分不出轻重。
+
+现在 `showToast(msg, tone)` 支持三种语气，39 处调用点全部显式标注：
+
+| 语气 | 视觉 | 读屏通道 | 停留 |
+|---|---|---|---|
+| `info` | 原样深灰胶囊 | `role="status"`（polite） | 2.4s |
+| `success` | 绿描边 + `✓` 徽标 | `role="status"`（polite） | 2.4s |
+| `error` | 红描边 + `!` 徽标 | `role="alert"`（assertive） | 3.4s |
+
+失败必须用 assertive：如果只是 polite，用户很可能在播报前就切走了页面，而失败信息恰恰是最不能漏的。两个 live region 都常驻 DOM，只切换往哪个里塞文本——动态改 `role` 有些读屏不会重新播报。
+
+条件式调用（`ok ? '已恢复备份' : '备份不存在'`）统一写成 `showToast(ok ? ... : ..., ok ? 'success' : 'error')`，避免把失败包在成功样式里。
 
 ### 3.3 可访问性（本次改动最大的一块）
 
@@ -192,11 +204,65 @@ if (sheetOpen || exitConfirm || skipExConfirm || restPicker) return
 
 | 问题 | 数据 / 影响 | 处理 |
 |---|---|---|
-| 训练页 200ms `setInterval` 触发 `setNow` + `setState` | 每秒 5 次整棵树重渲染，页面含 30+ 节点、多个渐变与阴影 | 未改（逻辑正确、数值由时间戳推导）。建议把 `Ring`、`.hud-*`、`.train-actions` 用 `React.memo` 拆出，或把 `now` 下移到只消费它的子组件 |
+| 训练页 200ms `setInterval` 触发 `setNow` | 每秒 5 次整棵树重渲染（200+ 节点，含 SVG 环、渐变、阴影） | **已重构**：`now` 从页面 state 里移除，改由 `useNow()` 叶子组件订阅（见 3.6） |
 | `has-bg` 时给**所有**卡片加 `backdrop-filter: blur(12px)` | 底图 + 每张卡片一层模糊，中低端安卓明显掉帧 | 建议降到 1~2 层（只给顶栏和主卡片），或改用半透明纯色。涉及视觉决策，未强行改 |
 | 用户底图原图直出 | 8MB → 几十 MB 位图内存 | 已加降采样，通常降到 200~400KB |
 | 折叠态要领露出「半行字」 | `white-space: pre-wrap` 会让 `-webkit-line-clamp` 失效，文字照排第三行，被 `overflow` 裁在盒子底部 | 折叠态改 `white-space: normal`，让 line-clamp 生效，并用 `max-height` 兜底 |
 | 历史 / 方案列表无虚拟化 | 数据量大（几百条会话）时首屏渲染慢 | 建议 `content-visibility: auto` + `contain-intrinsic-size`，改动小收益明显 |
+
+### 3.6 训练页重渲染治理（已实施）
+
+**问题定位：** `tick()` 在阶段没变化时返回**同一个 state 引用**，所以 `setState` 本身不触发重渲染——真正的渲染源是 `setNow(t)`。200ms 一次，整棵树（200+ 节点）跟着秒针重算。
+
+**做法：** 把「时间」从页面级 state 降级成叶子级订阅。
+
+```ts
+// src/ui/useNow.ts —— 模块级单例，不是每个组件各起一个定时器
+const subscribers = new Set<() => void>()
+let timer: number | null = null
+let snapshot = Date.now()
+
+export function useNow() {
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+}
+```
+
+- 第一个订阅者挂载才起表，订阅者归零立刻 `clearInterval`，离开训练页不在后台空转；
+- 订阅时补一次时间戳，避免读到上一次心跳留下的旧值；
+- 用 `useSyncExternalStore` 而非 context：快照只在心跳时变，组件重渲染不会产生新的「时间值」。
+
+`TrainPage` 里抽出四个叶子各自订阅：`LeadInNumber`（准备倒计时）、`RestRing`（休息环 + 时钟）、`TimingRing`（计时环）、`HudClock`（GIF 模式 HUD）。DOM 层级、类名、尺寸线宽发光全部保持原样。
+
+**为什么没用 `React.memo`：** `Ring` 的 `children` 每次都是新的 React 元素，memo 必然失效；要 memo 就得把 SVG 拆成独立组件并改公共 API，收益只是省几个节点，风险大于收益，放弃。
+
+**实测：** 休息稳态 2 秒内 `TrainPage` 渲染 **0 次**（改前 5 次/秒）；连续 8 秒计时阶段父组件同样 0 次，提交全部来自叶子。倒计时数字 3→2→1、休息环 `00:06 → 00:04`、`stroke-dashoffset` 599 → 414 均正常。
+
+### 3.7 返回时恢复滚动位置（已实施）
+
+`Week → 编辑某天 → 返回` 原来会跳回列表顶部。`.screen` 才是滚动容器（不是 window），所以：
+
+- **保存**：捕获阶段监听 `document` 的 `scroll`（scroll 不冒泡，但捕获能收到所有滚动容器的事件），rAF 合并后写进 `useRef(new Map())`，滚动时零重渲染；
+- **恢复**：`useLayoutEffect` 里按 0 / 16 / 60ms 三档重试找 `.screen`（过滤 `.fullscreen` 与 `clientHeight` 为 0 的隐藏副本），写入 `Math.min(saved, scrollHeight - clientHeight)` 夹住；
+- **不跟用户抢**：重试间隙若检测到用户自己滚走了（与上次写入值差 > 1），立即放弃；
+- **key 设计**：tab 各自一份、`editor:${weekday}` 按星期分开、`train` 返回 `null` 不记也不恢复。
+
+实测：周计划滚到 300 → 进第 7 天 → 返回，`scrollTop` 仍是 300（误差 0），7 张卡齐全；训练退出后今日页 `scrollTop` 为 0。
+
+### 3.8 一次自己造成的回归（记录在案）
+
+上一版为了「图片尺寸不可控」加了一条全局规则：
+
+```css
+/* 错误示范 */
+.gif-stage img, .thumb img, .crop-frame img { max-width: 100%; height: auto; }
+.gif-stage img { max-height: min(60vh, 520px); }
+```
+
+`.gif-stage` 是 `flex: 1` 的剩余空间（实测 409px 高），`60vh` 却算出 648px——图片比容器还高，居中溢出后直接盖住了上方的动作名和「30 秒」。同时 `height: auto` 还会破坏 `.thumb`（92px 封面，靠 `object-fit: cover`）和 `.crop-frame`（拖动/缩放靠 `object-position` 百分比，图片不铺满就错位）。
+
+**修正原则：** 这三个容器都是「固定高度 + object-fit」的设计，尺寸必须由容器决定。全局层只保留 `max-width: 100%` 这条底线，再给 `.gif-stage` 加 `overflow: hidden` 作为双保险——即使以后传入极端比例的图，也只会在动图区域内被裁，不会压到文字。
+
+> 教训：给图片加「自适应」规则前，先确认它所在容器是不是已经在管尺寸。`height: auto` 是个很危险的默认值。
 
 ---
 
@@ -206,11 +272,13 @@ if (sheetOpen || exitConfirm || skipExConfirm || restPicker) return
 |---|---|
 | `src/styles/adaptive.css` | **新增**（~430 行）：流式排版、容器分档、窄屏/横屏断点、触控热区、`:focus-visible`、hover 层、`prefers-reduced-motion`、软键盘 inset、骨架屏与 `.sr-only` |
 | `src/ui/useKeyboardInset.ts` | **新增**：`visualViewport` → `--kb` |
+| `src/ui/useNow.ts` | **新增**：200ms 秒针单例 + `useSyncExternalStore`，按需订阅、归零即停 |
+| `src/ui/useScrollMemory.ts` | **新增**：按路由记住 `.screen` 的 `scrollTop`，捕获阶段监听 + 三档重试恢复 |
 | `src/platform/image.ts` | **新增**：`downscaleImage()`（createImageBitmap → canvas → WebP，失败回退原图） |
-| `src/ui/components.tsx` | `Modal` 重写（dialog 语义 / 焦点陷阱 / Esc / 焦点归还）；`Toast` 加 live region；`Segmented` / `Slider` 补语义与名称；新增 `AppSkeleton` |
-| `src/App.tsx` | 骨架屏、`useKeyboardInset`、tabbar `aria-current`、`document.title` 同步、开练防连点锁 |
-| `src/ui/pages/TrainPage.tsx` | 键盘快捷键；要领折叠改真按钮（`aria-expanded`）；`.ex-head` / `.cues-wrap` 包裹供横屏栅格使用 |
-| `src/data/store.tsx` | 底图降采样接入；修复预览 URL 用原文件导致 GIF 循环不生效 |
+| `src/ui/components.tsx` | `Modal` 重写（dialog 语义 / 焦点陷阱 / Esc / 焦点归还）；`Toast` 双 live region + 三种语气；`Segmented` / `Slider` 补语义与名称；新增 `AppSkeleton` |
+| `src/App.tsx` | 骨架屏、`useKeyboardInset`、`useScrollMemory`、tabbar `aria-current`、`document.title` 同步、开练防连点锁、Toast 语气透传 |
+| `src/ui/pages/TrainPage.tsx` | 键盘快捷键；要领折叠改真按钮（`aria-expanded`）；`.ex-head` / `.cues-wrap` 包裹供横屏栅格使用；抽出 4 个只订阅时间的叶子组件 |
+| `src/data/store.tsx` | `showToast(msg, tone)` 三种语气；底图降采样接入；修复预览 URL 用原文件导致 GIF 循环不生效 |
 | `src/ui/pages/{Personalize,Settings,Editor,Import}Page.tsx` | 为 8 个滑杆、5 个分段控件补无障碍名称 |
 | `index.html` | 移除 `user-scalable=no`；加 `interactive-widget=resizes-content`、`color-scheme`、`format-detection` |
 
@@ -236,6 +304,20 @@ node scripts/e2e.mjs      ✓ 18/18（含「训练中弹窗被阶段切换打断
 | 768×1024 | 768 / 768 | 540 | 538 / 538 |
 | 844×390（横屏） | 844 / 844 | 540 | **388 / 388（修复前需滚动 117px，按钮在屏幕外）** |
 
+**行为与性能实测**
+
+| 检查项 | 结果 |
+|---|---|
+| 训练页父组件重渲染（休息稳态 2s） | ✓ **0 次**（改前 5 次/秒） |
+| 准备倒计时 | ✓ 3 → 2 → 1 |
+| 休息环时钟 / 进度 | ✓ `00:06 → 00:04`，`stroke-dashoffset` 599 → 414 |
+| 周计划返回后 `scrollTop` | ✓ 300 → 300（误差 0），7 张卡齐全 |
+| 训练退出后今日页 `scrollTop` | ✓ 0 |
+| 成功提示 | ✓ `toast success`，绿边 `rgba(74,222,128,.5)`，走 polite 通道 |
+| 失败提示 | ✓ `toast error`，红边 `rgba(255,90,95,.55)`，走 `role="alert"` 通道 |
+| 失败提示停留时长 | ✓ 3.4s（成功 2.4s） |
+| GIF 模式几何 | ✓ `.gif-top` 96–190 / `.gif-stage` 202–610 / 图片 208–604，无重叠 |
+
 **可访问性实测**
 
 | 检查项 | 结果 |
@@ -254,12 +336,15 @@ node scripts/e2e.mjs      ✓ 18/18（含「训练中弹窗被阶段切换打断
 
 ## 六、后续建议（按性价比排序）
 
-1. **Toast 语义分级**（半天）：`showToast(msg, tone)`，失败态红色。当前「保存失败」和「已保存」视觉同权，是最容易被忽略的体验缺陷。
-2. **训练页重渲染治理**（1~2 天）：`Ring` / 顶部计数 / 操作区 `React.memo`，或把 200ms 心跳拆成「秒级状态 + 局部订阅」，目标是把 5 次/秒的全树渲染降到 1 次/秒的局部渲染。
-3. **返回时的滚动位置记忆**（半天）：`Week → Editor → 返回` 现在会跳回列表顶部。可在 `App` 里用 `scroll` 捕获阶段监听 `.screen` 的 `scrollTop`，按路由 key 存取。
-4. **导入解析进 Worker**（1 天）：`xlsx` 同步解析阻塞主线程，大文件时白屏。
-5. **`backdrop-filter` 收敛**（半天，需视觉确认）：`has-bg` 时只保留 1~2 层模糊。
-6. **列表 `content-visibility`**（1 小时）：历史页、方案库。
+第一轮列出的前三项已全部实施（见 3.2 / 3.6 / 3.7），剩下的是：
+
+1. **导入解析进 Worker**（1 天）：`xlsx` 同步解析阻塞主线程，几百行时白屏 0.5~2s。建议把 `readExcelFile` 挪进 Worker，并给出「正在解析 N 行」的进度。
+2. **`backdrop-filter` 收敛**（半天，需视觉确认）：`has-bg` 时给所有卡片加 `blur(12px)`，低端机掉帧。建议只保留顶栏 + 主卡片两层。
+3. **列表 `content-visibility`**（1 小时）：历史页、方案库，几百条会话时首屏明显。
+4. **训练页剩余的两个小成本**（各半天）：
+   - 暂停态 `TimingRing` 仍按 200ms 重渲染（剩余时间被冻结，输出恒定）。要优化得在暂停时退订，`useSyncExternalStore` 不支持条件订阅，需要加一层包装。
+   - 父组件心跳（驱动提示音）和 `useNow` 是两个独立定时器，相位可能差半周期。目前显示与声音互不依赖，无感知差异；若想更省可以合并成一个 beat。
+5. **滚动记忆的重试档位**（半小时）：目前 0 / 16 / 60ms 三档，若某页异步数据超过 60ms 才撑开高度，会停在夹住后的位置。可加到 120ms 或改为 `ResizeObserver` 触发校正。
 
 ---
 

@@ -128,7 +128,7 @@ export function EditorPage({
       const d = plan.days.find((x) => x.weekday === selDay)
       if (d) d.title = t
     })
-    showToast('标题已更新')
+    showToast('标题已更新', 'success')
   }
 
   return (
@@ -174,7 +174,7 @@ export function EditorPage({
               const d = plan.days.find((x) => x.weekday === selDay)
               if (d) d.isRestDay = !v
             })
-            showToast(v ? '已设为训练日' : '已设为休息日，动作改为选填')
+            showToast(v ? '已设为训练日' : '已设为休息日，动作改为选填', 'success')
           }}
         />
       </div>
@@ -444,7 +444,7 @@ export function EditorPage({
                     onClick={() => {
                       // 每次输入都已实时落库，这里只是收起面板；给个反馈免得以为没存
                       setOpenId(null)
-                      showToast('已保存')
+                      showToast('已保存', 'success')
                     }}
                   >
                     保存

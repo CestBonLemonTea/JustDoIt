@@ -38,7 +38,7 @@ export function announcementFor(prev: Phase, state: TrainState): string | null {
 
   const setNo = state.setIndex + 1
   const amount = ex.metric === 'duration' ? `${ex.value}秒` : `${ex.value}${ex.unitLabel}`
-  const side = ex.perSide ? '，每侧' : ''
+  const side = ex.perSide ? (state.side === 1 ? '，右侧' : '，左侧') : ''
   const lead = `${ex.name}，第 ${setNo} 组，${amount}${side}`
 
   switch (state.phase) {
@@ -56,7 +56,11 @@ export function announcementFor(prev: Phase, state: TrainState): string | null {
       // 计时动作：前面已经报过内容，这里只报「开始」
       return prev === 'SET_LEADIN' || prev === 'SET_ACTIVE' ? '开始' : null
     case 'SET_TIMEUP':
-      return '时间到'
+      // 每侧动作：左侧到点还要接着做右侧，别让人以为整组完了
+      return ex.perSide && state.side === 0 ? '时间到，换边' : '时间到'
+    case 'SET_READY':
+      // 只有「换到右侧」需要说话；休息结束进就绪态时 REST_ALARM 已经报过
+      return ex.perSide && state.side === 1 ? `换边，${ex.name}，右侧` : null
     case 'REST':
       return `休息 ${Math.round((state.restTotalMs || 0) / 1000)} 秒`
     case 'TRANSITION_REST': {

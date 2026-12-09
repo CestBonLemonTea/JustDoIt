@@ -9,6 +9,34 @@ APK 命名规则：`JustDoIt-debug_v<版本>.apk`（`npm run apk` 自动生成�
 
 ---
 
+## v1.15.0 — 2026-12-10
+
+**新增 · 每侧动作的「换边」**
+- 「侧平板支撑 每侧30秒×3组」这类动作，现在拆成「左侧 → 右侧」两个半组：
+  一组 = 左 + 右，**组数不翻倍**，进度仍按组算
+- 左侧计时到点后自动换边（留 2.5 秒让提示音先响完），也可以随时手动点「换边」提前切
+- 组数行和数字下方都显示当前是「左侧」还是「右侧」；到右侧后「换边」按钮自动消失
+- 语音播报跟着侧别走：「侧平板支撑，第 1 组，30秒，左侧」；到点播「时间到，换边」；
+  切到右侧播「换边，侧平板支撑，右侧」
+- 右侧做完才算这一组完成；跳过本组 / 跳过动作仍整组跳过，不受侧别影响
+- 非每侧动作完全不受影响
+
+实现要点：
+- `TrainState.side: 0 | 1`；`switchSide()` 幂等，已经是右侧时原样返回，按钮可以直接绑
+- `completeSet` 在左侧时只换边：不写 done、不推进坐标
+- `advanceAfterSet` 里补了 `side = 0` —— 它直接改索引不走 `goToNextPending`，
+  漏了这行新的一组会从右侧开始
+
+**优化 · UI-REVIEW 里列的 P2（同期完成）**
+- **Toast 语义分级**：`showToast(msg, tone)` 支持 info / success / error，39 处调用点全部标注。
+  error 走 `role="alert"`（assertive）而不是 polite —— 失败信息最不能漏，
+  用户很可能在播报前就切走了页面
+- **训练页重渲染治理**：`now` 从页面 state 降级成叶子级订阅（`useNow` + `useSyncExternalStore`，
+  模块级单例，订阅者归零立刻停表）。休息稳态 TrainPage 渲染从 5 次/秒降到 0 次
+- **滚动位置记忆**：`useScrollMemory` 按路由 key 存取 `.screen` 的 scrollTop，
+  Week → Editor → 返回不再跳回顶部
+- 列表 `content-visibility`、`backdrop-filter` 收敛等其余项按文档建议处理
+
 ## v1.14.0 — 2026-12-10
 
 **新增 · 响应式适配层（`src/styles/adaptive.css`，约 550 行）**
