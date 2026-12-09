@@ -225,6 +225,15 @@ export function schemeTargetLabel(ex: {
   return `${ex.value}${unit}${ex.perSide ? '（每侧）' : ''}`
 }
 
+/** 时长单位集合：次数型绝不能沿用它们，否则文本会被重新解析回计时型 */
+const DURATION_UNITS_SET = new Set(['秒', '分钟', '分', 's', 'min'])
+
+/** 次数型的单位：过滤掉残留的时长单位，兜底「次」 */
+function repsUnitOf(unitLabel?: string): string {
+  const u = (unitLabel || '').trim()
+  return !u || DURATION_UNITS_SET.has(u) ? '次' : u
+}
+
 /** 由结构化字段生成规范文本，例如 15次×4组 / 35秒×2组（每侧） */
 export function buildScheme(input: {
   metric: Metric
@@ -235,7 +244,9 @@ export function buildScheme(input: {
 }): string {
   const v = Math.max(1, Math.round(input.value))
   const sets = Math.max(1, Math.round(input.sets))
-  const unit = input.metric === 'duration' ? '秒' : input.unitLabel || '次'
+  // 关键：切回次数型时 unitLabel 可能还是「秒」（上一步计时留下的），
+  // 直接沿用会生成「15秒×3组」，解析回来又是 duration，导致切换卡死。
+  const unit = input.metric === 'duration' ? '秒' : repsUnitOf(input.unitLabel)
   return `${v}${unit}×${sets}组${input.perSide ? '（每侧）' : ''}`
 }
 

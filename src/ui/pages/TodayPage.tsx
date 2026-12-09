@@ -1,8 +1,8 @@
-import React from 'react'
-import { Ring, TagChip } from '../../ui/components'
+import React, { useState } from 'react'
+import { Modal, Ring, TagChip } from '../../ui/components'
 import { useApp } from '../../data/store'
 import type { DayPlan } from '../../domain/types'
-import { TAG_META, WEEKDAY_LABEL, dayStatus } from '../../domain/types'
+import { TAG_META, WEEKDAY_LABEL, dayStatus, trainModeOf } from '../../domain/types'
 import { formatDateCN, weekKeyOf, trainingWeekdayOf } from '../../domain/week'
 import { latestSessionFor, progressOfSession, tagDistribution, totalSetsOfDay } from '../../domain/progress'
 import { isTrainingNow } from '../../domain/session'
@@ -25,7 +25,8 @@ export function TodayPage({
   onSettings: () => void
   onOpenWeek: () => void
 }) {
-  const { data } = useApp()
+  const { data, markDayOff, clearDayOff, dayOffFor } = useApp()
+  const [offOpen, setOffOpen] = useState(false)
   const now = new Date()
   const resetHour = data.settings.weekResetHour
   const weekday = trainingWeekdayOf(now, resetHour)
@@ -33,10 +34,15 @@ export function TodayPage({
   const day = data.plan.days.find((d) => d.weekday === weekday)
 
   const session = day ? latestSessionFor(data.sessions, day.id, weekKey) : undefined
+  // 今天是否已被标成「临时休息」（只影响本周这一天）
+  const off = day ? dayOffFor(day.id, weekKey) : undefined
   const progress = progressOfSession(session)
   const total = day ? totalSetsOfDay(day) : 0
   const dist = tagDistribution(day)
   const hasAnyExercise = data.plan.days.some((d) => d.exercises.length > 0)
+  // 轮转模式：圈数 = 组数最多的那个动作的组数
+  const circuit = trainModeOf(data.plan) === 'circuit'
+  const cycles = day ? Math.max(0, ...day.exercises.map((e) => e.sets)) : 0
   // 本周另一天还挂着未结束的训练（幽灵会话不算）
   const aliveIds = new Set(data.plan.days.map((d) => d.id))
   // 挂了「稍后拉伸」提醒的会话
@@ -162,12 +168,47 @@ export function TodayPage({
             </div>
           )}
 
+          {off && (
+            <div className="stretch-banner is-off">
+              <div>🌙 今天已记作临时休息</div>
+              <button className="banner-btn" onClick={() => void clearDayOff(day.id, weekKey)}>
+                取消
+              </button>
+            </div>
+          )}
+
           <button className="link-btn" onClick={onPickDay}>
             今天不练这个？换一天练 ›
           </button>
 
+          {!off && (
+            <button
+              className="day-pick is-rest off-entry"
+              onClick={() => setOffOpen(true)}
+              aria-label="今天临时休息"
+            >
+              <span className="dp-day">🌙</span>
+              <span className="dp-title">今天临时休息</span>
+              <span className="dp-tag is-rest">跳过今日</span>
+            </button>
+          )}
+
           <div className="today-footer">
-            {progress.finished && progress.totalSets > 0 ? (
+            {off ? (
+              <>
+                <button
+                  className="btn secondary"
+                  onClick={() => {
+                    // 决定练了就把「临时休息」撤掉，别让标记和训练记录打架
+                    void clearDayOff(day.id, weekKey)
+                    onStart(day)
+                  }}
+                >
+                  还是练一下
+                </button>
+                <div className="hint">今天记作休息，方案没有改动，下周照常</div>
+              </>
+            ) : progress.finished && progress.totalSets > 0 ? (
               <>
                 <button className="btn secondary" onClick={() => onStart(day)}>
                   再练一次
@@ -184,13 +225,38 @@ export function TodayPage({
                 <div className="hint">
                   {otherActive
                     ? `「${otherActive.snapshot.dayTitle}」正在进行中，先退出再开新的`
-                    : `${day.exercises.length} 个动作 · 共 ${total} 组`}
+                    : circuit
+                      ? `${day.exercises.length} 个动作 · ${total} 组 · 轮转 ${cycles} 圈`
+                      : `${day.exercises.length} 个动作 · 共 ${total} 组`}
                 </div>
               </>
             )}
           </div>
         </>
       ) : null}
+
+      <Modal open={offOpen} title="今天临时休息？" onClose={() => setOffOpen(false)}>
+        <div className="hint" style={{ textAlign: 'left', marginTop: 0 }}>
+          确认后今天记为休息，今日页不再提示训练进度。
+          <br />
+          方案本身不改动，下周照常；想练随时点「还是练一下」。
+        </div>
+        <div className="btn-row" style={{ marginTop: 14 }}>
+          <button className="btn ghost" onClick={() => setOffOpen(false)}>
+            取消
+          </button>
+          <button
+            className="btn primary"
+            onClick={() => {
+              if (!day) return
+              void markDayOff(day.id, weekKey)
+              setOffOpen(false)
+            }}
+          >
+            确认休息
+          </button>
+        </div>
+      </Modal>
     </div>
   )
 }

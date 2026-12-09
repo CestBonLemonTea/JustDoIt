@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../../data/store'
 import type { Exercise, Metric, Plan, Substitute, Tag, Weekday } from '../../domain/types'
 import { TAGS, TAG_META, WEEKDAY_LABEL } from '../../domain/types'
@@ -29,6 +29,8 @@ export function EditorPage({ weekday, onBack }: { weekday: Weekday; onBack: () =
 
   /** 显式切到文本框的动作（默认由 canUseForm 决定） */
   const [textModeFor, setTextModeFor] = useState<Record<string, boolean>>({})
+  /** 记住每个动作原本的次数单位（圈/个/米），切到计时再切回来时不被「秒」顶掉 */
+  const repsUnitRef = useRef<Record<string, string>>({})
 
   const updateExercise = (id: string, patch: Partial<Exercise> & { scheme?: string }) => {
     const { scheme, ...rest } = patch
@@ -53,6 +55,22 @@ export function EditorPage({ weekday, onBack }: { weekday: Weekday; onBack: () =
         ex.restSecRaw = String(patch.restSec)
         ex.restNeedsConfirm = false
       }
+    })
+  }
+
+  /** 次数 ⇄ 计时 切换：先把单位归位，再生成方案文本 */
+  const switchMetric = (ex: Exercise, metric: Metric) => {
+    if (metric === ex.metric) return
+    if (ex.metric === 'reps' && ex.unitLabel) repsUnitRef.current[ex.id] = ex.unitLabel
+    const unitLabel = metric === 'duration' ? '秒' : repsUnitRef.current[ex.id] || '次'
+    updateExercise(ex.id, {
+      scheme: buildScheme({
+        metric,
+        value: ex.value,
+        unitLabel,
+        sets: ex.sets,
+        perSide: ex.perSide,
+      }),
     })
   }
 
@@ -263,17 +281,7 @@ export function EditorPage({ weekday, onBack }: { weekday: Weekday; onBack: () =
                             { value: 'reps', label: '次数' },
                             { value: 'duration', label: '计时' },
                           ]}
-                          onChange={(v) =>
-                            updateExercise(ex.id, {
-                              scheme: buildScheme({
-                                metric: v as Metric,
-                                value: ex.value,
-                                unitLabel: ex.unitLabel,
-                                sets: ex.sets,
-                                perSide: ex.perSide,
-                              }),
-                            })
-                          }
+                          onChange={(v) => switchMetric(ex, v as Metric)}
                         />
                         <div className="scheme-inputs">
                           <input

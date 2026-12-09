@@ -2,7 +2,19 @@
  * 数据消毒 —— 从存储里读出来的东西一律不可信。
  * 缺字段、类型错、数组缺失都补成合法结构，宁可丢一点内容也不要白屏。
  */
-import type { DayPlan, Exercise, Metric, Plan, Session, SetRecord, Settings, Substitute, Tag, Weekday } from './types'
+import type {
+  DayOff,
+  DayPlan,
+  Exercise,
+  Metric,
+  Plan,
+  Session,
+  SetRecord,
+  Settings,
+  Substitute,
+  Tag,
+  Weekday,
+} from './types'
 import { DEFAULT_PERSONALIZATION, DEFAULT_SETTINGS, TAGS } from './types'
 import { uid } from './id'
 
@@ -90,6 +102,22 @@ export function sanitizePlan(raw: unknown): Plan | null {
     importedAt: num(raw.importedAt, Date.now()),
     isActive: true,
     days,
+    // 老方案没有这个字段 → 保持 undefined，读取时按顺序训练处理
+    ...(raw.trainMode === 'circuit' ? { trainMode: 'circuit' as const } : {}),
+  }
+}
+
+/** 「今天临时休息」记录：字段缺失或类型不对的整条丢掉 */
+export function sanitizeDayOff(raw: unknown): DayOff | null {
+  if (!isObj(raw)) return null
+  const dayPlanId = str(raw.dayPlanId)
+  const weekKey = str(raw.weekKey)
+  if (!dayPlanId || !weekKey) return null
+  return {
+    id: str(raw.id) || uid('off'),
+    dayPlanId,
+    weekKey,
+    at: num(raw.at, Date.now()),
   }
 }
 
@@ -134,6 +162,7 @@ export function sanitizeSession(raw: unknown): Session | null {
       planName: str(snap.planName, '未知方案'),
       dayTitle: str(snap.dayTitle, '训练'),
       weekday: weekday as Weekday,
+      ...(snap.mode === 'circuit' ? { mode: 'circuit' as const } : {}),
       exercises: exercises.map((e: any) => ({
         exerciseId: str(e?.exerciseId),
         name: str(e?.name, '未命名动作'),

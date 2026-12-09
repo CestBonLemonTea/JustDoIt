@@ -1,5 +1,6 @@
 /** 会话构建：训练开始时锁定 weekKey + 计划快照（决策四 / 3. 数据模型） */
 import type { DayPlan, Plan, Session, SessionSnapshot, SetRecord, Settings } from './types'
+import { trainModeOf } from './types'
 import { uid } from '../import/raw'
 
 export function buildSnapshot(plan: Plan, day: DayPlan, settings: Settings): SessionSnapshot {
@@ -8,6 +9,7 @@ export function buildSnapshot(plan: Plan, day: DayPlan, settings: Settings): Ses
     planName: plan.name,
     dayTitle: day.title,
     weekday: day.weekday,
+    mode: trainModeOf(plan),
     exercises: day.exercises.map((e) => ({
       exerciseId: e.id,
       name: e.name,

@@ -1,17 +1,28 @@
 import React from 'react'
 import { useApp } from '../../data/store'
-import type { Weekday } from '../../domain/types'
-import { TAG_META, WEEKDAY_LABEL, dayStatus } from '../../domain/types'
+import type { Plan, TrainMode, Weekday } from '../../domain/types'
+import { TAG_META, TRAIN_MODES, WEEKDAY_LABEL, dayStatus, trainModeOf } from '../../domain/types'
+import { Segmented } from '../components'
 import { progressOfSession, latestSessionFor, tagDistribution, totalSetsOfDay } from '../../domain/progress'
 import { formatDateCN, resetLabel, trainingWeekdayOf, weekKeyOf, weekRange } from '../../domain/week'
 
 export function WeekPage({ onOpenDay, onImport }: { onOpenDay: (weekday: Weekday) => void; onImport: () => void }) {
-  const { data } = useApp()
+  const { data, savePlan, dayOffFor, showToast } = useApp()
   const resetHour = data.settings.weekResetHour
   const now = new Date()
   const today = trainingWeekdayOf(now, resetHour)
   const weekKey = weekKeyOf(now, resetHour)
   const { start, end } = weekRange(weekKey, resetHour)
+
+  const mode = trainModeOf(data.plan)
+  const modeDesc = TRAIN_MODES.find((m) => m.value === mode)?.desc ?? ''
+
+  const switchMode = (next: TrainMode) => {
+    if (next === mode) return
+    const updated: Plan = { ...data.plan, trainMode: next }
+    void savePlan(updated)
+    showToast(next === 'circuit' ? '已切换到轮转训练' : '已切换到顺序训练')
+  }
 
   return (
     <div className="screen with-tabbar">
@@ -32,6 +43,18 @@ export function WeekPage({ onOpenDay, onImport }: { onOpenDay: (weekday: Weekday
         <span className="reset-tag">{resetLabel(resetHour)} 重置</span>
       </div>
 
+      <div className="mode-switch">
+        <div className="ms-text">
+          <div className="ms-label">训练模式</div>
+          <div className="ms-desc">{modeDesc}</div>
+        </div>
+        <Segmented
+          value={mode}
+          options={TRAIN_MODES.map((m) => ({ value: m.value, label: m.label }))}
+          onChange={switchMode}
+        />
+      </div>
+
       {data.plan.days.map((day) => {
         const dist = tagDistribution(day)
         const sets = totalSetsOfDay(day)
@@ -41,6 +64,7 @@ export function WeekPage({ onOpenDay, onImport }: { onOpenDay: (weekday: Weekday
         const session = latestSessionFor(data.sessions, day.id, weekKey)
         const progress = progressOfSession(session)
         const percent = progress.totalSets > 0 ? progress.percent : 0
+        const off = dayOffFor(day.id, weekKey)
         return (
           <button
             key={day.id}
@@ -54,6 +78,7 @@ export function WeekPage({ onOpenDay, onImport }: { onOpenDay: (weekday: Weekday
                   {WEEKDAY_LABEL[day.weekday as Weekday]}
                 </span>
                 <span className={`pfx-tag ${isRest ? 'is-rest' : 'is-train'}`}>{isRest ? '休息日' : '训练日'}</span>
+                {off && <span className="pfx-tag is-off">临时休息</span>}
                 {day.weekday === today && <span className="pfx-today">今天</span>}
               </div>
               <div className="title">{day.title}</div>

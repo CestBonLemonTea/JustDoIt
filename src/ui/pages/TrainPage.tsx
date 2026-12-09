@@ -10,6 +10,7 @@ import {
   closeAlarm,
   completeSet,
   createTrainState,
+  currentCycle,
   currentExercise,
   doneSets,
   formatClock,
@@ -28,6 +29,7 @@ import {
   tick,
   timingRemainingMs,
   toRecords,
+  totalCycles,
   totalSets,
   type TrainState,
 } from '../../domain/machine'
@@ -738,6 +740,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
             第 {state.setIndex + 1} / {ex.sets} 组 · 目标 {ex.value}
             {ex.metric === 'duration' ? '秒' : ex.unitLabel}
             {ex.perSide ? '（每侧）' : ''}
+            {state.mode === 'circuit' && ` · 第 ${currentCycle(state)} 圈`}
           </div>
           {go ? (
             <div className="go pop-in">开始</div>
@@ -788,11 +791,17 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
 
   if ((state.phase === 'REST' || state.phase === 'TRANSITION_REST') && ex) {
     const isTransition = state.phase === 'TRANSITION_REST'
+    /**
+     * 「训练段完成 / 热身完成」这两个提示是按「热身→训练→拉伸」线性推进设计的。
+     * 轮转模式每圈都会回到第一个动作，跨圈时 ex 往往是热身或拉伸，
+     * 沿用这套判断会在每圈开头误弹「热身完成」，所以轮转模式下直接关掉。
+     */
+    const sequential = state.mode !== 'circuit'
     // 训练段最后一组做完、接下来是拉伸：给一个明确的「可以先去休息」提示
     const prevTag = state.exercises[state.exIndex - 1]?.tag
-    const toStretch = isTransition && ex.tag === '拉伸' && prevTag === '训练'
+    const toStretch = sequential && isTransition && ex.tag === '拉伸' && prevTag === '训练'
     // 热身结束、正式训练开始：给个心理准备
-    const toWorkout = isTransition && ex.tag === '训练' && prevTag === '热身'
+    const toWorkout = sequential && isTransition && ex.tag === '训练' && prevTag === '热身'
     const showNotice = toStretch || toWorkout
     return (
       <div className="train">
@@ -815,7 +824,15 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
               </div>
             )
           ) : (
-            <div className="label">{isTransition ? '动作间过渡' : '组间休息'}</div>
+            <div className="label">
+              {state.mode === 'circuit'
+                ? isTransition
+                  ? '本轮结束'
+                  : '换动作'
+                : isTransition
+                  ? '动作间过渡'
+                  : '组间休息'}
+            </div>
           )}
           <Ring ratio={restRatio} size={showNotice ? 172 : 232} stroke={12}>
             <div className="rest-clock" style={showNotice ? { fontSize: 34 } : undefined}>
@@ -823,9 +840,11 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
             </div>
           </Ring>
           <div className="rest-next">
-            {isTransition
-              ? `下一动作：${ex.name}`
-              : `下一组：第 ${state.setIndex + 1} / ${ex.sets} 组`}
+            {state.mode === 'circuit'
+              ? `下一动作：${ex.name} · 第 ${currentCycle(state)} / ${totalCycles(state)} 圈`
+              : isTransition
+                ? `下一动作：${ex.name}`
+                : `下一组：第 ${state.setIndex + 1} / ${ex.sets} 组`}
           </div>
           <div className="rest-adjust">
             <button onClick={() => setState((s) => adjustRest(s, -30, Date.now()))}>−30s</button>
@@ -896,8 +915,10 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   const unit = ex.metric === 'duration' ? '秒' : ex.unitLabel || '次'
   const extraForSet = ex.setExtra[state.setIndex] || 0
   // 第一个拉伸动作（前面一个动作是训练）
-  const isFirstStretch = ex.tag === '拉伸' && state.exercises[state.exIndex - 1]?.tag === '训练'
-  const isFirstWorkout = ex.tag === '训练' && state.exercises[state.exIndex - 1]?.tag === '热身'
+  // 轮转模式每圈都会重走「热身→训练→拉伸」，这两句提示会变成每圈刷一次，关掉
+  const sequential = state.mode !== 'circuit'
+  const isFirstStretch = sequential && ex.tag === '拉伸' && state.exercises[state.exIndex - 1]?.tag === '训练'
+  const isFirstWorkout = sequential && ex.tag === '训练' && state.exercises[state.exIndex - 1]?.tag === '热身'
 
   const cuesBlock = ex.cues ? (
     <>
@@ -971,7 +992,10 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
                 已完成 {doneInEx} 组 · 跳过 {skipInEx} 组
               </div>
 
-              <div className="hud-set">第 {state.setIndex + 1} / {ex.sets} 组</div>
+              <div className="hud-set">
+                第 {state.setIndex + 1} / {ex.sets} 组
+                {state.mode === 'circuit' && ` · 第 ${currentCycle(state)} / ${totalCycles(state)} 圈`}
+              </div>
 
               {isTiming ? (
                 <>
@@ -1027,6 +1051,12 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
               <h2 className="ex-name">{ex.name}</h2>
               <div className="ex-set">
                 第 {state.setIndex + 1} / {ex.sets} 组
+                {state.mode === 'circuit' && (
+                  <span className="ex-cycle">
+                    {' '}
+                    · 第 {currentCycle(state)} / {totalCycles(state)} 圈
+                  </span>
+                )}
               </div>
               <div className="ex-sub">
                 已完成 {doneInEx} 组 · 跳过 {skipInEx} 组

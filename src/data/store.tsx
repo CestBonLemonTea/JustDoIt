@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import type { AppData } from './storage'
 import { loadAll, storage, saveAsset, loadAsset, deleteAsset } from './storage'
 import type { AssetKind } from './storage'
-import type { DayPlan, Personalization, Plan, PlanBackup, Session, Settings } from '../domain/types'
+import type { DayOff, DayPlan, Personalization, Plan, PlanBackup, Session, Settings } from '../domain/types'
 import { DEFAULT_SETTINGS, emptyPlan } from '../domain/types'
 import { uid } from '../import/raw'
 import { applyBackgroundImage, applyTheme } from '../theme/theme'
@@ -64,6 +64,12 @@ interface AppContextValue {
   exportData: () => Promise<void>
   /** 导入备份：merge 追加 / replace 覆盖 */
   importData: (text: string, mode: 'merge' | 'replace') => Promise<{ ok: boolean; message: string }>
+  /** 当天临时休息（只影响本周这一天，不改方案） */
+  markDayOff: (dayPlanId: string, weekKey: string) => Promise<void>
+  /** 取消临时休息 */
+  clearDayOff: (dayPlanId: string, weekKey: string) => Promise<void>
+  /** 这一天本周是否被标成临时休息 */
+  dayOffFor: (dayPlanId: string, weekKey: string) => DayOff | undefined
 }
 
 const Ctx = createContext<AppContextValue | null>(null)
@@ -78,6 +84,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       sessions: [],
       settings: DEFAULT_SETTINGS,
       backups: [],
+      dayOffs: [],
     }
   })
   const [ready, setReady] = useState(false)
@@ -183,15 +190,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ...current.backups,
     ].slice(0, 3)
 
+    // 覆盖导入只换动作，不该顺手把训练模式重置回顺序型：
+    // 导入结果本身没带模式时，沿用当前方案的模式。
+    const nextPlan: Plan =
+      plan.trainMode || !current.plan.trainMode ? plan : { ...plan, trainMode: current.plan.trainMode }
+
     const idx = current.plans.findIndex((p) => p.id === current.activePlanId)
     const plans =
       idx >= 0
-        ? current.plans.map((p, i) => (i === idx ? plan : p))
-        : [...current.plans, plan]
+        ? current.plans.map((p, i) => (i === idx ? nextPlan : p))
+        : [...current.plans, nextPlan]
 
     // 方案被替换后，指向旧方案天数的进行中会话已经失效，标记为放弃，
     // 否则它会变成「幽灵会话」，既进不去也挡着新训练。
-    const aliveDayIds = new Set(plan.days.map((d) => d.id))
+    const aliveDayIds = new Set(nextPlan.days.map((d) => d.id))
     const sessions = current.sessions.map((x) =>
       x.status === 'active' && !aliveDayIds.has(x.dayPlanId)
         ? { ...x, status: 'abandoned' as const, endedAt: Date.now() }
@@ -200,9 +212,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const sessionsChanged = sessions.some((x, i) => x !== current.sessions[i])
 
     await storage.saveBackups(backups)
-    await storage.savePlans(plans, plan.id)
+    await storage.savePlans(plans, nextPlan.id)
     if (sessionsChanged) await storage.saveSessions(sessions)
-    setData({ ...current, plans, activePlanId: plan.id, plan, backups, sessions })
+    setData({ ...current, plans, activePlanId: nextPlan.id, plan: nextPlan, backups, sessions })
   }, [])
 
   const switchPlan = useCallback(async (planId: string) => {
@@ -308,9 +320,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const plans = parsed.data.plans
       const activePlanId = parsed.data.activePlanId
       const plan = plans.find((p) => p.id === activePlanId) ?? plans[0]
+      const dayOffs = parsed.data.dayOffs ?? []
       await storage.savePlans(plans, activePlanId)
       await storage.saveSessions(parsed.data.sessions)
       await storage.saveSettings(parsed.data.settings)
+      await storage.saveDayOffs(dayOffs)
       setData({
         ...current,
         plans,
@@ -318,6 +332,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         plan,
         sessions: parsed.data.sessions,
         settings: parsed.data.settings,
+        dayOffs,
       })
       return { ok: true, message: `已恢复 ${plans.length} 个方案、${parsed.data.sessions.length} 条记录` }
     }
@@ -326,7 +341,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const plan = merged.plans.find((p) => p.id === merged.activePlanId) ?? merged.plans[0]
     await storage.savePlans(merged.plans, merged.activePlanId)
     await storage.saveSessions(merged.sessions)
-    setData({ ...current, plans: merged.plans, sessions: merged.sessions, activePlanId: merged.activePlanId, plan })
+    await storage.saveDayOffs(merged.dayOffs)
+    setData({
+      ...current,
+      plans: merged.plans,
+      sessions: merged.sessions,
+      dayOffs: merged.dayOffs,
+      activePlanId: merged.activePlanId,
+      plan,
+    })
     return {
       ok: true,
       message: `新增 ${merged.addedPlans} 个方案、${merged.addedSessions} 条记录`,
@@ -518,6 +541,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setData({ ...current, sessions })
   }, [])
 
+  const markDayOff = useCallback(async (dayPlanId: string, weekKey: string) => {
+    const current = dataRef.current
+    if (current.dayOffs.some((d) => d.dayPlanId === dayPlanId && d.weekKey === weekKey)) return
+    const dayOffs = [...current.dayOffs, { id: uid('off'), dayPlanId, weekKey, at: Date.now() }]
+    await storage.saveDayOffs(dayOffs)
+    setData({ ...current, dayOffs })
+  }, [])
+
+  const clearDayOff = useCallback(async (dayPlanId: string, weekKey: string) => {
+    const current = dataRef.current
+    const dayOffs = current.dayOffs.filter(
+      (d) => !(d.dayPlanId === dayPlanId && d.weekKey === weekKey),
+    )
+    if (dayOffs.length === current.dayOffs.length) return
+    await storage.saveDayOffs(dayOffs)
+    setData({ ...current, dayOffs })
+  }, [])
+
+  const dayOffFor = useCallback(
+    (dayPlanId: string, weekKey: string) =>
+      dataRef.current.dayOffs.find((d) => d.dayPlanId === dayPlanId && d.weekKey === weekKey),
+    [],
+  )
+
   const activeSessionFor = useCallback(
     (dayPlanId: string, weekKey: string) =>
       dataRef.current.sessions
@@ -555,6 +602,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       sweepStaleSessions,
       exportData,
       importData,
+      markDayOff,
+      clearDayOff,
+      dayOffFor,
     }),
     [
       data,
@@ -583,6 +633,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       sweepStaleSessions,
       exportData,
       importData,
+      markDayOff,
+      clearDayOff,
+      dayOffFor,
     ],
   )
 

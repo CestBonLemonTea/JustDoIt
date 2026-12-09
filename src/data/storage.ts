@@ -3,9 +3,9 @@
  * Web：IndexedDB（单个 kv store，按 key 存文档）。
  * Capacitor：把本文件替换成 @capacitor-community/sqlite 实现即可，上层 Repository 接口不变。
  */
-import type { Plan, PlanBackup, Session, Settings } from '../domain/types'
+import type { DayOff, Plan, PlanBackup, Session, Settings } from '../domain/types'
 import { emptyPlan } from '../domain/types'
-import { sanitizePlan, sanitizeSession, sanitizeSettings } from '../domain/sanitize'
+import { sanitizeDayOff, sanitizePlan, sanitizeSession, sanitizeSettings } from '../domain/sanitize'
 
 const DB_NAME = 'justdoit'
 const DB_VERSION = 2
@@ -19,6 +19,7 @@ const KEYS = {
   sessions: 'sessions',
   settings: 'settings',
   backups: 'backups',
+  dayOffs: 'dayOffs',
 } as const
 
 let dbPromise: Promise<IDBDatabase> | null = null
@@ -104,15 +105,18 @@ export interface AppData {
   sessions: Session[]
   settings: Settings
   backups: PlanBackup[]
+  /** 「今天临时休息」标记，按 周 + 天 存 */
+  dayOffs: DayOff[]
 }
 
 export async function loadAll(): Promise<AppData> {
-  const [plansRaw, activeIdRaw, sessions, settings, backups, legacyPlan] = await Promise.all([
+  const [plansRaw, activeIdRaw, sessions, settings, backups, dayOffsRaw, legacyPlan] = await Promise.all([
     get<Plan[]>(KEYS.plans),
     get<string>(KEYS.activePlanId),
     get<Session[]>(KEYS.sessions),
     get<Settings>(KEYS.settings),
     get<PlanBackup[]>(KEYS.backups),
+    get<DayOff[]>(KEYS.dayOffs),
     get<Plan>(KEYS.plan),
   ])
 
@@ -133,6 +137,7 @@ export async function loadAll(): Promise<AppData> {
     sessions: (sessions ?? []).map(sanitizeSession).filter((s): s is Session => !!s),
     settings: sanitizeSettings(settings),
     backups: (backups ?? []).filter((b) => b && b.planSnapshot).slice(0, 3),
+    dayOffs: (dayOffsRaw ?? []).map(sanitizeDayOff).filter((d): d is DayOff => !!d),
   }
 }
 
@@ -143,6 +148,7 @@ export const storage = {
   saveSessions: (sessions: Session[]) => set(KEYS.sessions, sessions),
   saveSettings: (settings: Settings) => set(KEYS.settings, settings),
   saveBackups: (backups: PlanBackup[]) => set(KEYS.backups, backups),
+  saveDayOffs: (dayOffs: DayOff[]) => set(KEYS.dayOffs, dayOffs),
 }
 
 /* ------------------------------ 二进制素材 ------------------------------ */

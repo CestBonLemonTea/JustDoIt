@@ -7,7 +7,7 @@
  * 3. 准备阶段不占用动作时长：timingEndAt 在准备归零的那一刻才创建。
  * 4. 只信时间戳，不做 tick 累减（7.4）。
  */
-import type { Metric, SessionSnapshot, SetRecord, SetStatus, Substitute, Tag } from './types'
+import type { Metric, SessionSnapshot, SetRecord, SetStatus, Substitute, Tag, TrainMode } from './types'
 
 export type Phase =
   | 'SET_READY'
@@ -45,6 +45,8 @@ export interface RTExercise {
 
 export interface TrainState {
   phase: Phase
+  /** 训练模式：顺序型一个动作做完全部组，轮转型每个动作做 1 组就换下一个 */
+  mode: TrainMode
   exercises: RTExercise[]
   exIndex: number
   setIndex: number
@@ -80,6 +82,7 @@ export function createTrainState(
     soundOn: boolean
     startedAt?: number
     records?: SetRecord[]
+    mode?: TrainMode
   },
 ): TrainState {
   const exercises: RTExercise[] = snapshot.exercises.map((e) => {
@@ -122,9 +125,11 @@ export function createTrainState(
     }
   })
 
-  const first = firstPending(exercises)
+  const mode: TrainMode = opts.mode ?? snapshot.mode ?? 'sequence'
+  const first = pendingFrom(mode, exercises, 0, 0)
   return {
     phase: first ? 'SET_READY' : 'SESSION_DONE',
+    mode,
     exercises,
     exIndex: first?.ex ?? 0,
     setIndex: first?.set ?? 0,
@@ -147,19 +152,57 @@ export function createTrainState(
   }
 }
 
-function firstPending(exercises: RTExercise[]): { ex: number; set: number } | null {
-  for (let i = 0; i < exercises.length; i++) {
-    const idx = exercises[i].setStatus.findIndex((s) => s === 'pending')
-    if (idx >= 0) return { ex: i, set: idx }
-  }
-  return null
+/** 所有动作里最多的组数；轮转模式下它就等于总圈数 */
+function maxSetsOf(exercises: RTExercise[]): number {
+  return exercises.reduce((m, e) => Math.max(m, e.setStatus.length), 0)
 }
 
+/**
+ * 某个坐标在训练顺序里的「下一个位置」，不考虑那一组是否已完成。
+ * - 顺序型：同一个动作往下一组走，走完再换下一个动作
+ * - 轮转型：往下一个动作走，走到队尾就进下一圈的第 1 个动作
+ *
+ * 这里只负责「往哪走」，具体落到哪一组由 pendingFrom 找。
+ */
+function successorOf(
+  mode: TrainMode,
+  exercises: RTExercise[],
+  ex: number,
+  set: number,
+): { ex: number; set: number } {
+  if (mode === 'circuit' && exercises.length > 0) {
+    if (ex + 1 < exercises.length) return { ex: ex + 1, set }
+    return { ex: 0, set: set + 1 }
+  }
+  return { ex, set: set + 1 }
+}
+
+/**
+ * 从 (fromEx, fromSet) 起找第一个待办的组。
+ * - 顺序型：动作优先（把一个动作的剩余组走完再换下一个）
+ * - 轮转型：圈优先（先把这一圈剩下的动作走完，再进下一圈）
+ */
 function pendingFrom(
+  mode: TrainMode,
   exercises: RTExercise[],
   fromEx: number,
   fromSet: number,
 ): { ex: number; set: number } | null {
+  if (mode === 'circuit') {
+    const n = exercises.length
+    if (n === 0) return null
+    const maxSets = maxSetsOf(exercises)
+    // 按「圈 → 动作」升序扫，第一个命中的就是顺序上的下一个
+    for (let set = Math.max(0, fromSet); set < maxSets; set++) {
+      for (let ex = 0; ex < n; ex++) {
+        if (set === fromSet && ex < fromEx) continue
+        const st = exercises[ex].setStatus
+        if (set < st.length && st[set] === 'pending') return { ex, set }
+      }
+    }
+    return null
+  }
+
   for (let i = fromEx; i < exercises.length; i++) {
     const start = i === fromEx ? fromSet : 0
     const st = exercises[i].setStatus
@@ -184,6 +227,21 @@ export function doneSets(s: TrainState): number {
 
 export function skippedSets(s: TrainState): number {
   return s.exercises.reduce((n, e) => n + e.setStatus.filter((x) => x === 'skipped').length, 0)
+}
+
+/** 轮转模式下的总圈数 = 各动作组数的最大值（组数最多的动作练完，圈就走完了） */
+export function totalCycles(s: TrainState): number {
+  return maxSetsOf(s.exercises)
+}
+
+/**
+ * 当前第几圈（1 起）。
+ * 轮转顺序里同一个 set 下标就属于同一圈，所以 setIndex 直接就是圈号 - 1。
+ */
+export function currentCycle(s: TrainState): number {
+  const total = totalCycles(s)
+  if (total <= 0) return 1
+  return Math.min(s.setIndex + 1, total)
 }
 
 function clone(s: TrainState): TrainState {
@@ -220,7 +278,7 @@ function enterActive(s: TrainState, now: number): TrainState {
 }
 
 function goToNextPending(s: TrainState, now: number, fromEx: number, fromSet: number): TrainState {
-  const next = pendingFrom(s.exercises, fromEx, fromSet)
+  const next = pendingFrom(s.mode, s.exercises, fromEx, fromSet)
   s.leadInEndAt = null
   s.leadInGoAt = null
   s.timingEndAt = null
@@ -245,7 +303,8 @@ function goToNextPending(s: TrainState, now: number, fromEx: number, fromSet: nu
 /** 本组结束后：同动作有下一组 → 组间休息；跨动作 → 过渡休息 */
 function advanceAfterSet(s: TrainState, now: number): TrainState {
   const cur = s.exercises[s.exIndex]
-  const next = pendingFrom(s.exercises, s.exIndex, s.setIndex + 1)
+  const succ = successorOf(s.mode, s.exercises, s.exIndex, s.setIndex)
+  const next = pendingFrom(s.mode, s.exercises, succ.ex, succ.set)
   if (!next) {
     s.phase = 'SESSION_DONE'
     s.endedAt = now
@@ -255,7 +314,15 @@ function advanceAfterSet(s: TrainState, now: number): TrainState {
     return s
   }
   const sameExercise = next.ex === s.exIndex
-  const restSec = sameExercise ? cur.restSec : s.transitionRestSec
+  /**
+   * 休息归属：
+   * - 顺序型：同动作的下一组用该动作的休息，换动作才用过渡休息（原有行为）
+   * - 轮转型：圈内换站用「刚做完这个动作」自己的休息（站间短休），
+   *   只有跨圈时才用过渡休息（圈末长休）
+   */
+  const crossedCycle = s.mode === 'circuit' && next.set > s.setIndex
+  const isTransition = s.mode === 'circuit' ? crossedCycle : !sameExercise
+  const restSec = isTransition ? s.transitionRestSec : cur.restSec
   s.leadInEndAt = null
   s.leadInGoAt = null
   s.timingEndAt = null
@@ -264,8 +331,8 @@ function advanceAfterSet(s: TrainState, now: number): TrainState {
   s.pausedRemainingMs = 0
   s.timeUpAt = null
   if (restSec > 0) {
-    s.phase = sameExercise ? 'REST' : 'TRANSITION_REST'
-    s.restKind = sameExercise ? 'set' : 'transition'
+    s.phase = isTransition ? 'TRANSITION_REST' : 'REST'
+    s.restKind = isTransition ? 'transition' : 'set'
     s.restTotalMs = restSec * 1000
     s.restEndAt = now + restSec * 1000
     s.exIndex = next.ex
@@ -353,7 +420,8 @@ export function skipSet(s: TrainState, now: number): TrainState {
   ex.setStatus[n.setIndex] = 'skipped'
   ex.setCompletedAt[n.setIndex] = now
   // 跳过即放弃这一组，直接进下一组就绪态，不安排休息
-  return goToNextPending(n, now, n.exIndex, n.setIndex + 1)
+  const succ = successorOf(n.mode, n.exercises, n.exIndex, n.setIndex)
+  return goToNextPending(n, now, succ.ex, succ.set)
 }
 
 export function skipExercise(s: TrainState, now: number): TrainState {
@@ -368,7 +436,8 @@ export function skipExercise(s: TrainState, now: number): TrainState {
     }
     return st
   })
-  return goToNextPending(n, now, n.exIndex + 1, 0)
+  const succ = successorOf(n.mode, n.exercises, n.exIndex, n.setIndex)
+  return goToNextPending(n, now, succ.ex, succ.set)
 }
 
 export function plus15(s: TrainState, now: number): TrainState {
@@ -483,7 +552,8 @@ export function switchSubstitute(
 
   // 当前组被裁掉了 → 跳到下一个待办
   if (ex.setStatus[n.setIndex] !== 'pending') {
-    const next = pendingFrom(n.exercises, n.exIndex, n.setIndex + 1)
+    const succ = successorOf(n.mode, n.exercises, n.exIndex, n.setIndex)
+    const next = pendingFrom(n.mode, n.exercises, succ.ex, succ.set)
     if (next) {
       n.exIndex = next.ex
       n.setIndex = next.set

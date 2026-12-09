@@ -13,15 +13,20 @@ import {
   begin,
   completeSet,
   createTrainState,
+  currentCycle,
   doneSets,
   isTimingPaused,
   pauseTiming,
   plus15,
   resumeTiming,
+  skipExercise,
+  skipRest,
   skippedSets,
   tick,
   timingRemainingMs,
+  totalCycles,
   totalSets,
+  type TrainState,
 } from '../machine'
 import type { SessionSnapshot } from '../types'
 import { parseMarkdownPlan } from '../../import/markdown'
@@ -681,6 +686,36 @@ describe('结构化方案生成与表单可用性', () => {
   ])('%s 能否用表单表示 → %s', (raw, expected) => {
     expect(canUseForm(raw as string)).toBe(expected)
   })
+
+  // 回归：次数 ⇄ 计时 来回切换必须都能落地（曾因 unitLabel 残留「秒」而卡死在计时）
+  it('计时切回次数时不吃残留的「秒」单位', () => {
+    // 切到计时后，unitLabel 已被解析成「秒」，此时再生成次数型方案
+    const back = buildScheme({ metric: 'reps', value: 15, unitLabel: '秒', sets: 3, perSide: false })
+    expect(back).toBe('15次×3组')
+    expect(parseScheme(back).metric).toBe('reps')
+  })
+
+  it('次数 ⇄ 计时 连续来回切换 4 次，每次都能落地', () => {
+    let metric: 'reps' | 'duration' = 'reps'
+    let value = 15
+    let unitLabel = '次'
+    let sets = 3
+    for (let i = 0; i < 4; i++) {
+      const next: 'reps' | 'duration' = metric === 'reps' ? 'duration' : 'reps'
+      const unit = next === 'duration' ? '秒' : '次'
+      const raw = buildScheme({ metric: next, value, unitLabel: unit, sets, perSide: false })
+      const p = parseScheme(raw)
+      expect(p.metric).toBe(next)
+      metric = p.metric
+      value = p.value
+      unitLabel = p.unitLabel
+      sets = p.sets
+    }
+  })
+
+  it('次数型不会因为外部传入时长单位而生成计时文本', () => {
+    expect(buildScheme({ metric: 'reps', value: 20, unitLabel: '分钟', sets: 2, perSide: false })).toBe('20次×2组')
+  })
 })
 
 describe('语音播报文案（阶段变化推导）', () => {
@@ -1027,5 +1062,119 @@ describe('休息中退出训练页，通知要留着', () => {
   it('准备阶段退出 → 撤掉', () => {
     expect(keepNotifyOnLeave('SET_READY', false)).toBe(false)
     expect(keepNotifyOnLeave('SET_LEADIN', false)).toBe(false)
+  })
+})
+
+/* ------------------------------ 轮转训练（v1.12） ------------------------------ */
+
+describe('轮转训练：顺序、圈数与休息归属', () => {
+  const mkEx = (id: string, name: string, sets: number, restSec = 0) => ({
+    exerciseId: id,
+    name,
+    tag: '训练' as const,
+    metric: 'reps' as const,
+    value: 10,
+    unitLabel: '次',
+    sets,
+    restSec,
+    leadInSec: 0,
+    perSide: false,
+    rawScheme: `10次×${sets}组`,
+    cues: '',
+    substitutes: [],
+  })
+
+  const snap = (mode: 'sequence' | 'circuit', exercises: ReturnType<typeof mkEx>[]): SessionSnapshot => ({
+    planId: 'p',
+    planName: '轮转',
+    dayTitle: '轮转日',
+    weekday: 1,
+    mode,
+    exercises,
+  })
+
+  const OPTS = {
+    weekKey: '2026-11-30',
+    transitionRestSec: 90,
+    vibrateOnTimeUp: false,
+    soundOn: false,
+    startedAt: 0,
+  }
+
+  /** 依次做完 n 组，记录每组的 (动作序号:组序号) */
+  function orderOf(start: TrainState, n: number): string[] {
+    const out: string[] = []
+    let st = begin(start, 0)
+    for (let i = 0; i < n; i++) {
+      out.push(`${st.exIndex}:${st.setIndex}`)
+      st = completeSet(st, (i + 1) * 1000)
+      if (st.phase === 'SET_READY') st = begin(st, (i + 1) * 1000 + 1)
+      else if (st.phase === 'REST' || st.phase === 'TRANSITION_REST') {
+        st = begin(skipRest(st, (i + 1) * 1000 + 1), (i + 1) * 1000 + 2)
+      }
+    }
+    return out
+  }
+
+  // A 2 组 / B 2 组 / C 1 组
+  const three = () => [mkEx('a', 'A', 2), mkEx('b', 'B', 2), mkEx('c', 'C', 1)]
+
+  it('轮转：每个动作做 1 组就换下一个，走完一圈再从头', () => {
+    expect(orderOf(createTrainState(snap('circuit', three()), OPTS), 5)).toEqual([
+      '0:0',
+      '1:0',
+      '2:0',
+      '0:1',
+      '1:1',
+    ])
+  })
+
+  it('顺序：一个动作做完所有组再换下一个（原有行为不变）', () => {
+    expect(orderOf(createTrainState(snap('sequence', three()), OPTS), 5)).toEqual([
+      '0:0',
+      '0:1',
+      '1:0',
+      '1:1',
+      '2:0',
+    ])
+  })
+
+  it('总圈数 = 组数最多的动作的组数，组数少的动作后面几圈自然缺席', () => {
+    const s = createTrainState(snap('circuit', three()), OPTS)
+    expect(totalCycles(s)).toBe(2)
+    expect(currentCycle(s)).toBe(1)
+    // C 只有 1 组，第 2 圈就不该再有它
+    expect(orderOf(s, 5)).not.toContain('2:1')
+  })
+
+  it('圈内换站用刚做完动作自己的休息，跨圈才用过渡休息', () => {
+    const s = createTrainState(
+      snap('circuit', [mkEx('a', 'A', 2, 30), mkEx('b', 'B', 2, 45)]),
+      OPTS,
+    )
+    // A0 做完 → 换到 B0，属于圈内换站
+    let st = completeSet(begin(s, 0), 1000)
+    expect(st.phase).toBe('REST')
+    expect(st.restTotalMs).toBe(30_000)
+    expect(st.restKind).toBe('set')
+
+    // B0 做完 → 回到 A1，跨圈
+    st = completeSet(begin(skipRest(st, 2000), 2000), 3000)
+    expect(st.phase).toBe('TRANSITION_REST')
+    expect(st.restTotalMs).toBe(90_000)
+    expect(st.restKind).toBe('transition')
+    expect(currentCycle(st)).toBe(2)
+  })
+
+  it('轮转模式下跳过整个动作，接着走下一个动作而不是跳到下一圈', () => {
+    const s = createTrainState(snap('circuit', three()), OPTS)
+    const st = skipExercise(begin(s, 0), 1000)
+    expect([st.exIndex, st.setIndex]).toEqual([1, 0])
+  })
+
+  it('快照没写模式时按顺序训练处理（老会话兼容）', () => {
+    const legacy = snap('sequence', three())
+    delete (legacy as { mode?: string }).mode
+    expect(createTrainState(legacy, OPTS).mode).toBe('sequence')
   })
 })

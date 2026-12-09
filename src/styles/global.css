@@ -1786,6 +1786,49 @@ select:focus {
   white-space: nowrap;
 }
 
+/* 训练页：轮转模式的圈数 */
+.ex-cycle {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* 训练模式切换：左边说明，右边分段控件 */
+.mode-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.mode-switch .ms-text {
+  min-width: 0;
+}
+.mode-switch .ms-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.mode-switch .ms-desc {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.mode-switch .segmented {
+  flex: none;
+}
+
+/* 临时休息：空心虚线灰，和「休息日」区分开 */
+.pfx-tag.is-off {
+  color: var(--muted);
+  background: transparent;
+  border-color: var(--line);
+  border-style: dashed;
+}
+
 /* 周计划：单日进度 */
 .day-progress {
   display: flex;
@@ -2367,6 +2410,27 @@ select:focus {
   background: rgba(255, 176, 66, 0.18);
   border: 1px solid rgba(255, 176, 66, 0.4);
   color: #ffd9a8;
+}
+
+/* 临时休息横幅：中性灰。绿色留给「该拉伸了」，别混用 */
+.stretch-banner.is-off {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--muted);
+  background: var(--surface-2);
+  border-color: var(--line);
+}
+.stretch-banner.is-off .banner-btn {
+  background: var(--surface-3);
+  border-color: var(--line-2, var(--line));
+  color: var(--muted);
+}
+
+/* 今日页「临时休息」入口：复用自选训练日那一行的样子 */
+.off-entry {
+  margin-top: 14px;
 }
 
 /* 图片显示区域调整 */

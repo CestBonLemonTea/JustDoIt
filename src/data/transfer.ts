@@ -4,8 +4,8 @@
  * 只导结构化数据；底图与 GIF 是二进制大文件，不塞进 JSON。
  */
 import type { AppData } from './storage'
-import type { Plan, Session } from '../domain/types'
-import { sanitizePlan, sanitizeSession, sanitizeSettings } from '../domain/sanitize'
+import type { DayOff, Plan, Session } from '../domain/types'
+import { sanitizeDayOff, sanitizePlan, sanitizeSession, sanitizeSettings } from '../domain/sanitize'
 
 export const BACKUP_APP = 'justdoit'
 export const BACKUP_VERSION = 1
@@ -18,6 +18,8 @@ export interface BackupFile {
   activePlanId: string
   sessions: Session[]
   settings: AppData['settings']
+  /** 可选：老备份没有这个字段 */
+  dayOffs?: DayOff[]
 }
 
 export function buildBackup(data: AppData): BackupFile {
@@ -29,6 +31,7 @@ export function buildBackup(data: AppData): BackupFile {
     activePlanId: data.activePlanId,
     sessions: data.sessions,
     settings: data.settings,
+    dayOffs: data.dayOffs,
   }
 }
 
@@ -84,6 +87,9 @@ export function parseBackup(text: string): ValidateResult {
       activePlanId,
       sessions,
       settings: sanitizeSettings(obj.settings),
+      dayOffs: Array.isArray(obj.dayOffs)
+        ? obj.dayOffs.map(sanitizeDayOff).filter((d: DayOff | null): d is DayOff => !!d)
+        : [],
     },
   }
 }
@@ -92,6 +98,7 @@ export interface MergeResult {
   plans: Plan[]
   activePlanId: string
   sessions: Session[]
+  dayOffs: DayOff[]
   addedPlans: number
   addedSessions: number
   renamedPlans: number
@@ -140,10 +147,24 @@ export function mergeBackup(current: AppData, incoming: BackupFile): MergeResult
     addedSessions++
   })
 
+  // 「临时休息」按 周+天 去重，重复导入不会叠加
+  // 老备份 / 老调用方可能压根没有 dayOffs 字段，这里必须兜底
+  const offKey = (d: DayOff) => `${d.dayPlanId}@${d.weekKey}`
+  const currentOffs = current.dayOffs ?? []
+  const offSeen = new Set(currentOffs.map(offKey))
+  const dayOffs = [...currentOffs]
+  ;(incoming.dayOffs ?? []).forEach((d) => {
+    const k = offKey(d)
+    if (offSeen.has(k)) return
+    offSeen.add(k)
+    dayOffs.push(d)
+  })
+
   return {
     plans,
     activePlanId: current.activePlanId,
     sessions,
+    dayOffs,
     addedPlans,
     addedSessions,
     renamedPlans,

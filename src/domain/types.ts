@@ -12,6 +12,25 @@ export type Weekday = 1 | 2 | 3 | 4 | 5 | 6 | 7
 export type SourceType = 'excel' | 'markdown' | 'manual'
 export type SetStatus = 'pending' | 'done' | 'skipped'
 
+/**
+ * 训练模式（v1.12）
+ * - sequence：顺序训练。一个动作把自己的组数全做完，再换下一个（原有行为）
+ * - circuit：轮转训练。每个动作做 1 组就换下一个，全部动作轮完算 1 圈，
+ *   圈数 = 各动作组数的最大值。总量不变，只是把顺序打散。
+ */
+export type TrainMode = 'sequence' | 'circuit'
+
+export const TRAIN_MODES: Array<{ value: TrainMode; label: string; desc: string }> = [
+  { value: 'sequence', label: '顺序训练', desc: '一个动作做完所有组，再换下一个' },
+  { value: 'circuit', label: '轮转训练', desc: '每个动作做 1 组就换下一个，轮完一圈再从头' },
+]
+
+/** 老数据没有这个字段，一律当顺序训练 */
+export function trainModeOf(plan?: Plan | null): TrainMode {
+  return plan?.trainMode === 'circuit' ? 'circuit' : 'sequence'
+}
+
+
 export const TAGS: Tag[] = ['热身', '训练', '拉伸']
 
 export const TAG_META: Record<Tag, { color: string; bg: string; emoji: string }> = {
@@ -90,6 +109,19 @@ export interface Plan {
   importedAt: number
   isActive: boolean
   days: DayPlan[]
+  /** 训练模式，缺省为顺序训练（老数据没有这个字段） */
+  trainMode?: TrainMode
+}
+
+/**
+ * 「今天临时休息」记录：只影响当周这一天，不改方案本身。
+ * 按 weekKey 存，下一周自动失效，不需要清理。
+ */
+export interface DayOff {
+  id: string
+  dayPlanId: string
+  weekKey: string
+  at: number
 }
 
 export interface Settings {
@@ -204,6 +236,8 @@ export interface SessionSnapshot {
   planName: string
   dayTitle: string
   weekday: Weekday
+  /** 开练时锁定的训练模式；老会话没有这个字段，按顺序训练处理 */
+  mode?: TrainMode
   exercises: Array<{
     exerciseId: string
     name: string
