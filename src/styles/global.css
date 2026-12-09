@@ -1817,6 +1817,19 @@ select:focus {
   border: 1px solid var(--accent-border, rgba(255, 106, 43, 0.35));
 }
 
+/* 替换方案行里的「单练」：比 ✕ 显眼，但比动作行那个小一号 */
+.solo-mini {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border, rgba(255, 106, 43, 0.35));
+  white-space: nowrap;
+}
+
 /* 临时休息：空心虚线灰，和「休息日」区分开 */
 .pfx-tag.is-off {
   color: var(--muted);

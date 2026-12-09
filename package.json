@@ -1,7 +1,7 @@
 {
   "name": "justdoit",
   "private": true,
-  "version": "1.13.0",
+  "version": "1.13.1",
   "type": "module",
   "description": "JustDoIt · 训练记录器（Web 核心 + Capacitor 壳）",
   "scripts": {

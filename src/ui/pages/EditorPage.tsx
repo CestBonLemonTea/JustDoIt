@@ -15,8 +15,8 @@ export function EditorPage({
 }: {
   weekday: Weekday
   onBack: () => void
-  /** 单练：只开这一个动作，不带热身和拉伸 */
-  onSolo: (day: DayPlan, exercise: Exercise) => void
+  /** 单练：只开这一个动作，不带热身和拉伸；传 substitute 表示练的是某个替换方案 */
+  onSolo: (day: DayPlan, exercise: Exercise, substitute?: Substitute) => void
 }) {
   const { data, savePlan, showToast } = useApp()
   const [selDay, setSelDay] = useState<Weekday>(weekday)
@@ -404,6 +404,14 @@ export function EditorPage({
                         {sub.sets} 组
                       </span>
                       <button
+                        className="solo-mini"
+                        onClick={() => day && onSolo(day, ex, sub)}
+                        aria-label={`单练${sub.name}`}
+                        title={`只练${sub.name}`}
+                      >
+                        ▶ 单练
+                      </button>
+                      <button
                         style={{ color: 'var(--muted-2)', fontSize: 12 }}
                         onClick={() =>
                           mutate((plan) => {
@@ -429,8 +437,16 @@ export function EditorPage({
                 </div>
 
                 <div className="btn-row" style={{ marginTop: 12 }}>
-                  <button className="btn ghost" style={{ height: 42 }} onClick={() => setOpenId(null)}>
-                    收起
+                  <button
+                    className="btn ghost"
+                    style={{ height: 42 }}
+                    onClick={() => {
+                      // 每次输入都已实时落库，这里只是收起面板；给个反馈免得以为没存
+                      setOpenId(null)
+                      showToast('已保存')
+                    }}
+                  >
+                    保存
                   </button>
                   <button
                     className="btn danger"

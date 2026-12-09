@@ -30,7 +30,7 @@ import {
 } from '../machine'
 import type { DayPlan, Plan, SessionSnapshot, Settings } from '../types'
 import { DEFAULT_SETTINGS } from '../types'
-import { createSession, createSoloSession } from '../session'
+import { createSession, createSoloSession, createSubstituteSoloSession } from '../session'
 import { latestSessionFor } from '../progress'
 import { parseMarkdownPlan } from '../../import/markdown'
 import { toPlan } from '../../import/raw'
@@ -1240,6 +1240,31 @@ describe('单练：只练一个动作', () => {
     const day = makeDay()
     const s = createSoloSession(makePlan('circuit'), day, day.exercises[1], settings, '2026-11-30', 1000)
     expect(s.snapshot.mode).toBe('sequence')
+  })
+
+  it('单练替换方案：名字/量/组数/休息取替换方案的，标签沿用原动作', () => {
+    const day = makeDay()
+    const base = day.exercises[0]
+    const sub = {
+      label: '居家',
+      name: '跪姿宽距俯卧撑',
+      metric: 'reps' as const,
+      value: 15,
+      unitLabel: '次',
+      sets: 4,
+      restSec: 45,
+      rawText: '居家替换：跪姿宽距俯卧撑 15次×4组',
+    }
+    const s = createSubstituteSoloSession(makePlan(), day, base, sub, settings, 'w', 1000)
+    expect(s.solo).toBe(true)
+    expect(s.snapshot.exercises).toHaveLength(1)
+    expect(s.snapshot.exercises[0].name).toBe('跪姿宽距俯卧撑')
+    expect(s.snapshot.exercises[0].sets).toBe(4)
+    expect(s.snapshot.exercises[0].restSec).toBe(45)
+    expect(s.snapshot.exercises[0].tag).toBe(base.tag)
+    expect(s.snapshot.exercises[0].cues).toBe('')
+    expect(s.records).toHaveLength(4)
+    expect(s.snapshot.dayTitle).toBe('跪姿宽距俯卧撑')
   })
 
   it('单练不参与当天进度：latestSessionFor 只认整套训练', () => {

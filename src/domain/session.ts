@@ -1,5 +1,6 @@
 /** 会话构建：训练开始时锁定 weekKey + 计划快照（决策四 / 3. 数据模型） */
-import type { DayPlan, Exercise, Plan, Session, SessionSnapshot, SetRecord, Settings } from './types'
+import type { DayPlan, Exercise, Plan, Session, SessionSnapshot, SetRecord, Settings, Substitute } from './types'
+import { buildScheme } from './scheme'
 import { trainModeOf } from './types'
 import { uid } from '../import/raw'
 
@@ -103,6 +104,45 @@ export function createSoloSession(
     runtime: null,
     solo: true,
   }
+}
+
+/**
+ * 单练某个替换方案。
+ *
+ * 替换方案（居家/出门/办公室…）本质上就是另一个动作，同样值得单独练。
+ * 这里把它摊成一个 Exercise 再走 createSoloSession：
+ * 名字、量、组数、休息都取替换方案自己的，标签沿用原动作（保留颜色/分组）。
+ * 要领留空 —— 原动作的要领对替换动作不适用，留着反而误导。
+ */
+export function createSubstituteSoloSession(
+  plan: Plan,
+  day: DayPlan,
+  exercise: Exercise,
+  sub: Substitute,
+  settings: Settings,
+  weekKey: string,
+  now = Date.now(),
+): Session {
+  const asExercise: Exercise = {
+    ...exercise,
+    name: sub.name,
+    metric: sub.metric,
+    value: sub.value,
+    unitLabel: sub.unitLabel,
+    sets: Math.max(1, sub.sets),
+    restSec: sub.restSec,
+    perSide: false,
+    rawScheme: buildScheme({
+      metric: sub.metric,
+      value: sub.value,
+      unitLabel: sub.unitLabel,
+      sets: Math.max(1, sub.sets),
+      perSide: false,
+    }),
+    cues: '',
+    substitutes: [],
+  }
+  return createSoloSession(plan, day, asExercise, settings, weekKey, now)
 }
 
 export function sessionDurationMin(session: Session): number {
