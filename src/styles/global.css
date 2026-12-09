@@ -272,6 +272,17 @@ select:focus {
   flex: 1;
 }
 
+/**
+ * 同一组按钮高度必须一致。
+ * primary 58 / secondary 52 / ghost 48 是各自独立定的，混在一排里就高低不齐 ——
+ * 「取消 52 + 确认 58」并排时尤其明显，像没对齐。
+ * 组内统一到 52，单独出现的主按钮仍是 58，层级靠颜色区分而不是靠高度。
+ */
+.btn-row .btn,
+.modal-actions .btn {
+  height: 52px;
+}
+
 .pill {
   display: inline-flex;
   align-items: center;
@@ -2496,6 +2507,10 @@ select:focus {
   white-space: pre-wrap;
   word-break: break-all;
   margin-bottom: 12px;
+  /* 日志变长后一屏放不下：限高滚动，别把按钮挤出屏幕 */
+  max-height: 46vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 /* 方案结构化表单 */

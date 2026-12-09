@@ -316,13 +316,16 @@ function advanceAfterSet(s: TrainState, now: number): TrainState {
   const sameExercise = next.ex === s.exIndex
   /**
    * 休息归属：
-   * - 顺序型：同动作的下一组用该动作的休息，换动作才用过渡休息（原有行为）
-   * - 轮转型：圈内换站用「刚做完这个动作」自己的休息（站间短休），
-   *   只有跨圈时才用过渡休息（圈末长休）
+   * - 顺序型：同动作的下一组用该动作的休息；换动作时用「该动作休息」与「过渡休息」的较大值
+   * - 轮转型：圈内换站用刚做完这个动作自己的休息（站间短休），跨圈同理取较大值
+   *
+   * 早先是「换动作就直接用过渡休息」，于是俯卧撑组间 90s、做完最后一组却只休 60s ——
+   * 刚做完一组力竭的训练，恢复时间不该因为「要换动作了」反而变短。
+   * 过渡休息的定位改成「换动作时的最短休息」：只会加长，不会缩短。
    */
   const crossedCycle = s.mode === 'circuit' && next.set > s.setIndex
   const isTransition = s.mode === 'circuit' ? crossedCycle : !sameExercise
-  const restSec = isTransition ? s.transitionRestSec : cur.restSec
+  const restSec = isTransition ? Math.max(cur.restSec, s.transitionRestSec) : cur.restSec
   s.leadInEndAt = null
   s.leadInGoAt = null
   s.timingEndAt = null

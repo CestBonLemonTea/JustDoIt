@@ -582,7 +582,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
                   </div>
                 </button>
               )}
-              <button className="btn ghost" style={{ marginTop: 8 }} onClick={() => setSheetOpen(false)}>
+              <button className="btn secondary" style={{ marginTop: 8 }} onClick={() => setSheetOpen(false)}>
                 取消
               </button>
             </div>

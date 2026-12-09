@@ -604,7 +604,8 @@ export async function diagnoseNotifications(): Promise<string> {
     lines.push(`切后台事件：${backgroundSeenLabel()}`)
     lines.push('')
     lines.push('最近记录：')
-    lines.push(dumpNotifyTrace(12))
+    // 现在日志能一键复制，多留一些；面板本身限高可滚动
+    lines.push(dumpNotifyTrace(30))
   } catch (e) {
     lines.push('检测失败：' + (e instanceof Error ? e.message : String(e)))
   }

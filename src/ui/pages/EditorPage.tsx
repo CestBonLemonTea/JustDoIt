@@ -438,7 +438,7 @@ export function EditorPage({
 
                 <div className="btn-row" style={{ marginTop: 12 }}>
                   <button
-                    className="btn ghost"
+                    className="btn primary"
                     style={{ height: 42 }}
                     onClick={() => {
                       // 每次输入都已实时落库，这里只是收起面板；给个反馈免得以为没存
@@ -521,10 +521,10 @@ function AddSubstitute({ onAdd }: { onAdd: (s: Substitute) => void }) {
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="跪姿宽距俯卧撑" />
       </div>
       <div className="full btn-row">
-        <button className="btn ghost" style={{ height: 38 }} onClick={() => setOpen(false)}>
+        <button className="btn secondary" style={{ height: 38 }} onClick={() => setOpen(false)}>
           取消
         </button>
-        <button className="btn secondary" style={{ height: 38 }} onClick={submit}>
+        <button className="btn primary" style={{ height: 38 }} onClick={submit}>
           添加
         </button>
       </div>

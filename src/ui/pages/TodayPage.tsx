@@ -241,8 +241,8 @@ export function TodayPage({
           <br />
           方案本身不改动，下周照常；想练随时点「还是练一下」。
         </div>
-        <div className="btn-row" style={{ marginTop: 14 }}>
-          <button className="btn ghost" onClick={() => setOffOpen(false)}>
+        <div className="modal-actions" style={{ marginTop: 14 }}>
+          <button className="btn secondary" onClick={() => setOffOpen(false)}>
             取消
           </button>
           <button

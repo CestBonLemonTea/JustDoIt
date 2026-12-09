@@ -15,6 +15,7 @@ import type { Plan, TrainMode } from '../../domain/types'
 import { APP_VERSION, APP_VERSION_LABEL } from '../../version'
 import { checkUpdate, openDownloadPage, type UpdateInfo } from '../../platform/update'
 import { parseBackup } from '../../data/transfer'
+import { copyText } from '../../platform/clipboard'
 
 function fmtTime(ts: number): string {
   const d = new Date(ts)
@@ -227,7 +228,7 @@ export function SettingsPage({
         <div className="setting-item">
           <div>
             <div className="label">动作间过渡休息</div>
-            <div className="desc">切换动作时额外休息 {s.transitionRestSec} 秒</div>
+            <div className="desc">换动作时至少休息 {s.transitionRestSec} 秒，不短于动作自己的组间休息</div>
           </div>
           <Segmented
             value={s.transitionRestSec}
@@ -748,6 +749,15 @@ export function SettingsPage({
         <div className="diag-text">{diagText}</div>
         <div className="modal-actions stack">
           <button
+            className="btn secondary"
+            onClick={async () => {
+              const ok = await copyText(diagText)
+              showToast(ok ? '日志已复制，可以直接粘贴发我' : '复制失败，请长按文本手动选择')
+            }}
+          >
+            复制日志
+          </button>
+          <button
             className="btn primary"
             onClick={async () => {
               const r = await sendTestNotification()
@@ -764,10 +774,10 @@ export function SettingsPage({
           >
             发一条测试通知
           </button>
-          <button className="btn secondary" onClick={() => void openExactAlarmSetting()}>
+          <button className="btn ghost" onClick={() => void openExactAlarmSetting()}>
             打开「闹钟和提醒」授权
           </button>
-          <button className="btn ghost" onClick={() => setDiagOpen(false)}>
+          <button className="btn secondary" onClick={() => setDiagOpen(false)}>
             关闭
           </button>
         </div>

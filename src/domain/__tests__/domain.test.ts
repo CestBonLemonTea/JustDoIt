@@ -1169,6 +1169,34 @@ describe('轮转训练：顺序、圈数与休息归属', () => {
     expect(currentCycle(st)).toBe(2)
   })
 
+  it('最后一组的休息用该动作自己的时长，不被过渡休息缩短', () => {
+    // A 组间 90s、B 组间 30s、过渡 60s
+    const s = createTrainState(snap('sequence', [mkEx('a', 'A', 2, 90), mkEx('b', 'B', 1, 30)]), {
+      ...OPTS,
+      transitionRestSec: 60,
+    })
+    // A0 做完 → 同动作下一组，90s
+    let st = completeSet(begin(s, 0), 1000)
+    expect(st.restTotalMs).toBe(90_000)
+    // A1（A 的最后一组）做完 → 换 B，仍应是 90s，而不是被过渡休息压成 60s
+    st = completeSet(begin(skipRest(st, 2000), 2000), 3000)
+    expect(st.phase).toBe('TRANSITION_REST')
+    expect(st.restTotalMs).toBe(90_000)
+  })
+
+  it('过渡休息只作为换动作时的下限：比组间短就忽略，比组长才生效', () => {
+    const s = createTrainState(
+      snap('sequence', [mkEx('a', 'A', 1, 90), mkEx('b', 'B', 1, 30), mkEx('c', 'C', 1, 10)]),
+      { ...OPTS, transitionRestSec: 60 },
+    )
+    // A(90) → 换 B：max(90,60)=90
+    let st = completeSet(begin(s, 0), 1000)
+    expect(st.restTotalMs).toBe(90_000)
+    // B(30) → 换 C：max(30,60)=60
+    st = completeSet(begin(skipRest(st, 2000), 2000), 3000)
+    expect(st.restTotalMs).toBe(60_000)
+  })
+
   it('轮转模式下跳过整个动作，接着走下一个动作而不是跳到下一圈', () => {
     const s = createTrainState(snap('circuit', three()), OPTS)
     const st = skipExercise(begin(s, 0), 1000)
