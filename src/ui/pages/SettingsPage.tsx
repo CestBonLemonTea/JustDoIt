@@ -76,6 +76,35 @@ export function SettingsPage({
       alive = false
     }
   }, [])
+
+  /**
+   * 从系统语音设置回来时自动重探。
+   * 用户装完引擎/下完语音包直接切回来，不用手动再点一次「试听」——
+   * 而且 probeTts 会顺带清掉音色缓存，列表才不会还是旧的。
+   */
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return
+      void probeTts().then((r) => setTts({ zh: r.zh, detail: r.detail }))
+      void listZhVoices().then((v) => setVoices(v))
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [])
+
+  /** 打开系统语音设置；失败时给出可照着手点的路径 */
+  const goInstallEngine = async () => {
+    const r = await openTtsInstall()
+    if (!r.ok) {
+      showToast('打不开系统语音设置，请手动到「设置 → 其他设置 → 文字转语音」')
+      return
+    }
+    showToast(
+      r.exact
+        ? '已打开语音设置，装好引擎后返回这里会自动刷新'
+        : '已打开设置，请找「文字转语音输出」',
+    )
+  }
   const [confirmRestore, setConfirmRestore] = useState<string | null>(null)
   const [confirmClear, setConfirmClear] = useState(false)
   const [pending, setPending] = useState<{ text: string; plans: number; sessions: number; exportedAt: string } | null>(null)
@@ -368,7 +397,7 @@ export function SettingsPage({
             onChange={(v) => void updateSettings({ ttsVolume: v })}
           />
           {tts && !tts.zh && (
-            <button className="link-inline" onClick={() => void openTtsInstall()}>
+            <button className="link-inline" onClick={() => void goInstallEngine()}>
               安装语音引擎
             </button>
           )}
@@ -644,7 +673,16 @@ export function SettingsPage({
         {voices === null ? (
           <div className="hint">读取音色列表…</div>
         ) : voices.length === 0 ? (
-          <div className="hint">系统引擎没有可用的中文音色，只能保持默认。</div>
+          <>
+            <div className="hint">
+              系统引擎没有可用的中文音色，只能保持默认。
+              <br />
+              装一个中文语音引擎（如「讯飞语记」）或下载语音包后再回来。
+            </div>
+            <button className="btn secondary" style={{ height: 40 }} onClick={() => void goInstallEngine()}>
+              打开系统语音设置
+            </button>
+          </>
         ) : (
           <div className="voice-list">
             <button

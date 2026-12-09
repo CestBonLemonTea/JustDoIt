@@ -252,13 +252,22 @@ export async function stopTts(): Promise<void> {
   }
 }
 
-/** 中文不可用时，引导用户去系统里装语音引擎（仅 Android 有效） */
-export async function openTtsInstall(): Promise<void> {
-  if (!isNative()) return
+/**
+ * 打开系统的「文字转语音输出」设置页。
+ *
+ * 不能再用插件的 openInstall()：它发 ACTION_CHECK_TTS_DATA（API 23 已废弃），
+ * 且先 resolveActivity 再 startActivity，Android 11+ 包可见性下恒为 null，
+ * 表现为「点了没反应」或「背景闪一下就没了」。
+ * 改走自己的 TtsSettings 插件，直接 startActivity + 多 action 兜底。
+ */
+export async function openTtsInstall(): Promise<{ ok: boolean; exact: boolean }> {
+  if (!isNative()) return { ok: false, exact: false }
   try {
-    const { TTS } = await getTTS()
-    await TTS.openInstall()
+    const { registerPlugin } = await import('@capacitor/core')
+    const P = registerPlugin<any>('TtsSettings')
+    const r = await P.open()
+    return { ok: true, exact: r?.exact !== false }
   } catch {
-    /* noop */
+    return { ok: false, exact: false }
   }
 }

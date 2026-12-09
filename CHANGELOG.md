@@ -9,6 +9,18 @@ APK 命名规则：`JustDoIt-debug_v<版本>.apk`（`npm run apk` 自动生成�
 
 ---
 
+## v1.12.1 — 2026-12-09
+
+**修复 · 「安装语音引擎」点了没反应**
+- 原因：用的是插件 `openInstall()`，它发 `ACTION_CHECK_TTS_DATA`（API 23 就废弃了），
+  而且先 `resolveActivity` 再 `startActivity` —— Android 11+ 的包可见性让前者恒为 null，
+  于是要么什么都不发生，要么拉起一个立刻自己关掉的页面（表现就是背景闪一下）
+- 改法：新增原生插件 `TtsSettings`，不查 `resolveActivity`，直接 `startActivity` +
+  依次兜底四个 action（TTS 专属设置页 → 无障碍文字转换 → 无障碍 → 设置首页），
+  全失败才报错；落到非 TTS 页面时明确告诉用户去哪个入口找
+- 清单补 `<queries>` 声明 `TTS_SERVICE`：Android 11+ 不声明就查不到设备上的 TTS 引擎
+- 音色列表为空时不再只有一句「只能保持默认」，直接给「打开系统语音设置」按钮
+- 从系统设置返回时自动重探引擎并刷新音色列表，装完引擎不用手动再点试听
 ## v1.12.0 — 2026-12-09
 
 **新增 · 轮转训练模式（周计划可切换）**
