@@ -484,6 +484,24 @@ export function completeSet(s: TrainState, now: number): TrainState {
   return advanceAfterSet(n, now)
 }
 
+/**
+ * 跳过之后正好走到「训练段收尾 → 拉伸」这一步吗？
+ *
+ * 正常做完最后一组会进过渡休息，那里有「训练部分完成，可以先歇会儿再拉伸」的提示；
+ * 而跳过最后一组 / 整个动作时原来直接跳到拉伸的就绪态，这个出口就没了 ——
+ * 用户会以为「跳过了就不该休息」，其实是少了一个明确的提示和入口。
+ *
+ * 轮转模式每圈都会经过拉伸，不适用这套「收尾」语义，直接排除。
+ */
+function skipLandsOnStretch(s: TrainState): boolean {
+  if (s.mode === 'circuit') return false
+  if (s.exercises[s.exIndex]?.tag !== '训练') return false
+  const succ = successorOf(s.mode, s.exercises, s.exIndex, s.setIndex)
+  const next = pendingFrom(s.mode, s.exercises, succ.ex, succ.set)
+  if (!next || next.ex === s.exIndex) return false
+  return s.exercises[next.ex]?.tag === '拉伸'
+}
+
 export function skipSet(s: TrainState, now: number): TrainState {
   const allowed: Phase[] = ['SET_READY', 'SET_LEADIN', 'SET_ACTIVE', 'SET_TIMING', 'SET_TIMEUP']
   if (!allowed.includes(s.phase)) return s
@@ -491,7 +509,9 @@ export function skipSet(s: TrainState, now: number): TrainState {
   const ex = n.exercises[n.exIndex]
   ex.setStatus[n.setIndex] = 'skipped'
   ex.setCompletedAt[n.setIndex] = now
-  // 跳过即放弃这一组，直接进下一组就绪态，不安排休息
+  // 训练段收尾那一下，按正常「动作结束」走，把过渡休息和拉伸提示留给用户
+  if (skipLandsOnStretch(n)) return advanceAfterSet(n, now)
+  // 其余情况跳过即放弃这一组，直接进下一组就绪态，不安排休息
   const succ = successorOf(n.mode, n.exercises, n.exIndex, n.setIndex)
   return goToNextPending(n, now, succ.ex, succ.set)
 }
@@ -508,6 +528,8 @@ export function skipExercise(s: TrainState, now: number): TrainState {
     }
     return st
   })
+  // 同上：跳过整个训练动作、下一步就是拉伸时，别把收尾提示一起跳过
+  if (skipLandsOnStretch(n)) return advanceAfterSet(n, now)
   const succ = successorOf(n.mode, n.exercises, n.exIndex, n.setIndex)
   return goToNextPending(n, now, succ.ex, succ.set)
 }

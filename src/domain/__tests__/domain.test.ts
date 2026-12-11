@@ -1312,6 +1312,82 @@ describe('单练：只练一个动作', () => {
   })
 })
 
+/* ------------------------------ 跳过时的收尾提示 ------------------------------ */
+
+describe('跳过训练段最后一步，仍要保留「训练完成」的过渡', () => {
+  const OPTS = {
+    weekKey: '2026-12-07',
+    transitionRestSec: 60,
+    vibrateOnTimeUp: false,
+    soundOn: false,
+    startedAt: 0,
+  }
+
+  const ex = (id: string, name: string, tag: '热身' | '训练' | '拉伸', sets = 2) => ({
+    exerciseId: id,
+    name,
+    tag,
+    metric: 'reps' as const,
+    value: 10,
+    unitLabel: '次',
+    sets,
+    restSec: 60,
+    leadInSec: 0,
+    perSide: false,
+    rawScheme: `10次×${sets}组`,
+    cues: '',
+    substitutes: [],
+  })
+
+  const snap = (list: ReturnType<typeof ex>[]): SessionSnapshot => ({
+    planId: 'p',
+    planName: '收尾',
+    dayTitle: '收尾',
+    weekday: 1,
+    mode: 'sequence',
+    exercises: list,
+  })
+
+  it('跳过训练段的最后一组 → 进过渡休息，拉伸提示不会消失', () => {
+    let st = createTrainState(snap([ex('e1', '深蹲', '训练'), ex('e2', '胸部拉伸', '拉伸')]), OPTS)
+    st = begin(st, 0)
+    st = completeSet(st, 1000) // 第 1 组做完 → 组间休息
+    expect(st.phase).toBe('REST')
+    st = skipRest(st, 2000) // 第 2 组就绪
+    expect(st.setIndex).toBe(1)
+    st = skipSet(st, 3000) // 跳过最后一组
+    expect(st.phase).toBe('TRANSITION_REST')
+    expect(st.exIndex).toBe(1)
+    expect(st.restKind).toBe('transition')
+  })
+
+  it('跳过整个训练动作 → 同样进过渡休息', () => {
+    let st = createTrainState(snap([ex('e1', '深蹲', '训练'), ex('e2', '胸部拉伸', '拉伸')]), OPTS)
+    st = begin(st, 0)
+    st = skipExercise(st, 1000)
+    expect(st.phase).toBe('TRANSITION_REST')
+    expect(st.exIndex).toBe(1)
+  })
+
+  it('跳过中间的训练动作（下一个还是训练）→ 不插休息，直接到就绪态', () => {
+    const s = snap([ex('e1', '深蹲', '训练'), ex('e2', '卧推', '训练'), ex('e3', '胸部拉伸', '拉伸')])
+    let st = createTrainState(s, OPTS)
+    st = begin(st, 0)
+    st = skipExercise(st, 1000)
+    expect(st.phase).toBe('SET_READY')
+    expect(st.exIndex).toBe(1)
+  })
+
+  it('同动作还有下一组时，跳过本组仍不插休息', () => {
+    let st = createTrainState(snap([ex('e1', '深蹲', '训练', 3), ex('e2', '胸部拉伸', '拉伸')]), OPTS)
+    st = begin(st, 0)
+    st = skipSet(st, 1000)
+    expect(st.phase).toBe('SET_READY')
+    expect(st.exIndex).toBe(0)
+    expect(st.setIndex).toBe(1)
+  })
+})
+
 /* ------------------------------ 每侧动作（v1.15） ------------------------------ */
 
 describe('每侧动作：换边', () => {
