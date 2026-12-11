@@ -1505,6 +1505,12 @@ select:focus {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* 名字和侧别标识包了一层，栅格位置挪到外层 */
+.gif-top .ex-name-row {
+  grid-column: 1;
+  grid-row: 2;
+  margin: 0;
+}
 .ex-sub.gif-sub {
   grid-column: 1;
   grid-row: 3;
@@ -1551,20 +1557,38 @@ select:focus {
 }
 
 /*
- * 每侧动作的「左侧 / 右侧」。
- * 普通「目标 10 次」压在底图上勉强能看，但这是个需要一眼确认的状态，
+ * 每侧动作的「左侧 / 右侧」：跟在动作名后面，常驻显示（换边后也要看得见）。
+ * 普通文字压在底图上勉强能看，但这是个需要一眼确认的状态，
  * 而且 GIF 背景颜色完全不可控，所以给主色 + 半透明底，保证任何底图上都读得出来。
  */
-.hud-target.is-side {
-  justify-self: end;
+.side-badge {
+  flex: none;
+  display: inline-block;
   padding: 2px 8px;
   border-radius: 7px;
   font-size: 13px;
   font-weight: 700;
+  line-height: 1.35;
   letter-spacing: 0.08em;
   color: var(--accent);
   background: rgba(0, 0, 0, 0.55);
   border: 1px solid rgba(255, 106, 43, 0.45);
+  white-space: nowrap;
+}
+
+/* 动作名 + 侧别标识同一行；中间隔两个字宽，名字太长就自己收窄换行 */
+.ex-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 10px;
+  min-width: 0;
+  margin: 0 0 8px;
+}
+.ex-name-row .ex-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
 }
 .gif-stage {
   flex: 1;
@@ -1871,20 +1895,6 @@ select:focus {
   font-size: 11px;
   color: var(--muted);
   white-space: nowrap;
-}
-
-/* 每侧动作：组数行里的「左侧 / 右侧」 */
-.ex-set .ex-side {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-/* 数字下方的当前侧别，比普通说明文字显眼一点 */
-.ex-sub.ex-side-big {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--accent);
-  letter-spacing: 0.12em;
 }
 
 /* 训练页：轮转模式的圈数 */

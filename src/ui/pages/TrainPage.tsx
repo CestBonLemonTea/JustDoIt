@@ -1114,7 +1114,12 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
                 )}
               </div>
 
-              <h2 className="ex-name gif">{ex.name}</h2>
+              <div className="ex-name-row">
+                <h2 className="ex-name gif">{ex.name}</h2>
+                {ex.perSide && (
+                  <span className="side-badge">{state.side === 0 ? '左侧' : '右侧'}</span>
+                )}
+              </div>
 
               <div className="ex-sub gif-sub">
                 已完成 {doneInEx} 组 · 跳过 {skipInEx} 组
@@ -1136,9 +1141,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
                     {ex.value}
                     <span>{unit}</span>
                   </div>
-                  <div className={`hud-target${ex.perSide && !isActive ? ' is-side' : ''}`}>
-                    {isActive ? '进行中' : ex.perSide ? (state.side === 0 ? '左侧' : '右侧') : '目标'}
-                  </div>
+                  <div className="hud-target">{isActive ? '进行中' : '目标'}</div>
                 </>
               )}
             </div>
@@ -1178,12 +1181,14 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
             </div>
 
             <div className="ex-head">
-              <h2 className="ex-name">{ex.name}</h2>
+              <div className="ex-name-row">
+                <h2 className="ex-name">{ex.name}</h2>
+                {ex.perSide && (
+                  <span className="side-badge">{state.side === 0 ? '左侧' : '右侧'}</span>
+                )}
+              </div>
               <div className="ex-set">
                 第 {state.setIndex + 1} / {ex.sets} 组
-                {ex.perSide && (
-                  <span className="ex-side"> · {state.side === 0 ? '左侧' : '右侧'}</span>
-                )}
                 {state.mode === 'circuit' && (
                   <span className="ex-cycle">
                     {' '}
@@ -1206,9 +1211,6 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
                     <span className="num">{ex.value}</span>
                     <span className="unit">{unit}</span>
                   </div>
-                  {ex.perSide && (
-                    <div className="ex-sub ex-side-big">{state.side === 0 ? '左侧' : '右侧'}</div>
-                  )}
                   {isActive && (
                     <div className="ex-sub" style={{ marginTop: 10, letterSpacing: '.2em' }}>
                       进行中
