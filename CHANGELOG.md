@@ -9,6 +9,17 @@ APK 命名规则：`JustDoIt-debug_v<版本>.apk`（`npm run apk` 自动生成�
 
 ---
 
+## v1.15.7 — 2026-12-12
+
+**修复 · APK 的系统版本号一直停在 1.15.3**
+- `android/app/build.gradle` 里的 `versionName` / `versionCode` 是手改的，
+  v1.15.4 之后一直忘了跟：App 内关于页显示 1.15.6，系统「应用信息」里还是 1.15.3
+- 新增 `scripts/sync-version.mjs`，构建前从 package.json 同步：
+  `versionName` 取版本号，`versionCode` = 主×10000 + 次×100 + 修订（1.15.7 → 11507），
+  只要版本号递增它就必然递增
+- `build:android` 改为 `sync-version && vite build && cap sync android`，
+  以后发版不会再分叉
+
 ## v1.15.6 — 2026-12-12
 
 **修复 · 跳过最后一个训练动作后，拉伸前没了「训练部分完成」的提示**
