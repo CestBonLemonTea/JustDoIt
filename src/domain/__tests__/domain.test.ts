@@ -1348,14 +1348,38 @@ describe('每侧动作：换边', () => {
     ],
   })
 
-  it('左侧做完只换边：不推进组数，也不算这组完成', () => {
+  it('左侧做完只换边：不推进组数，也不算这组完成，并直接起跑右侧', () => {
     let st = begin(createTrainState(sideSnap('reps', 10), OPTS), 0)
     expect(st.phase).toBe('SET_ACTIVE')
     st = completeSet(st, 1000)
     expect(st.side).toBe(1)
     expect(st.setIndex).toBe(0)
-    expect(st.phase).toBe('SET_READY')
+    // 换边后不用再点「开始」：leadInSec=0 的次数型直接进右侧进行中
+    expect(st.phase).toBe('SET_ACTIVE')
     expect(st.exercises[0].setStatus[0]).toBe('pending')
+  })
+
+  it('换边直接进 3-2-1：不用点第二次开始', () => {
+    const snap = sideSnap('duration', 30)
+    snap.exercises[0].leadInSec = 3
+    let st = begin(createTrainState(snap, OPTS), 0)
+    st = tick(st, 3600) // 左侧 3-2-1 走完，进入计时
+    expect(st.phase).toBe('SET_TIMING')
+    st = completeSet(st, 4000)
+    expect(st.side).toBe(1)
+    expect(st.phase).toBe('SET_LEADIN')
+    expect(st.leadInEndAt).toBe(7000)
+  })
+
+  it('换边不覆盖这一组的开始时刻（时长不该只算右半边）', () => {
+    const snap = sideSnap('duration', 30)
+    snap.exercises[0].leadInSec = 0
+    let st = begin(createTrainState(snap, OPTS), 0)
+    expect(st.exercises[0].setStartedAt[0]).toBe(0)
+    st = tick(st, 30_000) // 左侧到点
+    st = tick(st, 30_000 + SIDE_SWITCH_DELAY_MS) // 自动换边并起跑
+    expect(st.side).toBe(1)
+    expect(st.exercises[0].setStartedAt[0]).toBe(0)
   })
 
   it('右侧做完才算一组完成，下一组回到左侧', () => {
@@ -1378,7 +1402,8 @@ describe('每侧动作：换边', () => {
     expect(st.side).toBe(0)
     st = tick(st, 30_000 + SIDE_SWITCH_DELAY_MS)
     expect(st.side).toBe(1)
-    expect(st.phase).toBe('SET_READY')
+    // 换边即起跑：leadInSec=0 的计时型直接进右侧计时
+    expect(st.phase).toBe('SET_TIMING')
     expect(st.setIndex).toBe(0)
   })
 

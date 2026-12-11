@@ -367,7 +367,11 @@ export function begin(s: TrainState, now: number): TrainState {
   if (s.phase !== 'SET_READY') return s
   const n = clone(s)
   const ex = n.exercises[n.exIndex]
-  ex.setStartedAt[n.setIndex] = now
+  /**
+   * 只记「这一组第一次动起来」的时刻。
+   * 每侧动作换边后会再 begin 一次，若覆盖就会把整组时长算成只剩右侧那一半。
+   */
+  if (ex.setStartedAt[n.setIndex] == null) ex.setStartedAt[n.setIndex] = now
   if (ex.leadInSec > 0) {
     n.phase = 'SET_LEADIN'
     n.leadInEndAt = now + ex.leadInSec * 1000
@@ -413,13 +417,13 @@ export function tick(s: TrainState, now: number): TrainState {
     return n
   }
   /**
-   * 每侧动作：左侧到点后自动换边。
-   * 留 2.5 秒余量，让「时间到」的提示音和震动先响完，再切到右侧就绪态。
+   * 每侧动作：左侧到点后自动换边，并直接起跑右侧的准备倒计时。
+   * 留 2.5 秒余量，让「时间到」的提示音和震动先响完，再切到右侧。
    */
   if (s.phase === 'SET_TIMEUP' && s.timeUpAt !== null) {
     const ex = s.exercises[s.exIndex]
     if (ex?.perSide && s.side === 0 && now - s.timeUpAt >= SIDE_SWITCH_DELAY_MS) {
-      return switchSide(s, now)
+      return switchSideAndBegin(s, now)
     }
   }
   return s
@@ -453,16 +457,27 @@ export function switchSide(s: TrainState, now: number): TrainState {
   return n
 }
 
+/**
+ * 换边并直接进入下一侧的准备倒计时。
+ *
+ * 换边这件事本身已经表达了「接着做另一侧」的意图，再让用户点一次「开始」
+ * 就是纯多余的一步。左侧做完 → 右侧 3-2-1 自动起跑。
+ */
+export function switchSideAndBegin(s: TrainState, now: number): TrainState {
+  const next = switchSide(s, now)
+  return next === s ? s : begin(next, now)
+}
+
 export function completeSet(s: TrainState, now: number): TrainState {
   if (!['SET_ACTIVE', 'SET_TIMING', 'SET_TIMEUP'].includes(s.phase)) return s
   const n = clone(s)
   const ex = n.exercises[n.exIndex]
   /**
    * 每侧动作：左侧做完只算「这一侧完成」，整组还没结束 ——
-   * 不写 done、不推进坐标，直接换到右侧就绪态等用户开始。
+   * 不写 done、不推进坐标，直接换到右侧并起跑准备倒计时。
    * 这样「每侧 3 组」仍然是 3 组，不会变成 6 组。
    */
-  if (ex.perSide && n.side === 0) return switchSide(n, now)
+  if (ex.perSide && n.side === 0) return switchSideAndBegin(n, now)
   ex.setStatus[n.setIndex] = 'done'
   ex.setCompletedAt[n.setIndex] = now
   if (ex.setStartedAt[n.setIndex] == null) ex.setStartedAt[n.setIndex] = now

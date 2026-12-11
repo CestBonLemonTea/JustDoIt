@@ -10,7 +10,7 @@ import { chromium } from 'playwright'
 
 const EXE =
   'C:/Users/YJC/AppData/Local/ms-playwright/chromium_headless_shell-1234/chrome-headless-shell-win64/chrome-headless-shell.exe'
-const BASE = 'http://127.0.0.1:5178/'
+const BASE = process.env.BASE || 'http://127.0.0.1:5178/'
 
 let pass = 0
 let fail = 0

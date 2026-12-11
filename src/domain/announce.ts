@@ -73,8 +73,11 @@ export function announcementFor(prev: Phase, state: TrainState): string | null {
        */
       return withCues(base, ex.cues)
     }
-    case 'REST_ALARM':
-      return `休息结束，准备${ex.name}，第 ${setNo} 组`
+    case 'REST_ALARM': {
+      // 每侧动作要说清下一组做哪一侧，否则「准备侧平板支撑」等于没说
+      const nextSide = ex.perSide ? (state.side === 1 ? '，右侧' : '，左侧') : ''
+      return `休息结束，准备${ex.name}${nextSide}，第 ${setNo} 组`
+    }
     case 'SESSION_DONE':
       return '训练完成，辛苦了'
     default:

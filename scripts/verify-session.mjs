@@ -112,7 +112,7 @@ await page.locator('.link-btn').filter({ hasText: '换一天练' }).first().clic
 await page.waitForTimeout(700)
 const pickTxt = await page.locator('.day-pick-list').innerText()
 ok(/进行中/.test(pickTxt), '自选列表显示「进行中」')
-ok((await page.locator('.day-pick').count()) === 7, '自选列表 7 行')
+ok((await page.locator('.day-pick-list .day-pick').count()) === 7, '自选列表 7 行')
 
 log(`[页面错误] ${errors.length ? errors.slice(0, 3).join(' || ') : '无'}`)
 await browser.close()
