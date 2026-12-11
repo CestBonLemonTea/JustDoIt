@@ -54,12 +54,6 @@ import { useNow } from '../useNow'
 
 const DONE_GUARD_MS = 300
 
-/**
- * 休息结束到自动起跑之间留的空隙。
- * 「休息结束，准备 XXX，第 N 组」念完大约要 1.2 秒，留够它再响 3-2-1。
- */
-const AUTO_BEGIN_DELAY_MS = 1200
-
 /* --------------------------- 只订阅时间的叶子组件 --------------------------- */
 
 /**
@@ -146,16 +140,6 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   const [restPicker, setRestPicker] = useState(false)
   const [customMin, setCustomMin] = useState('25')
   const lastDoneAt = useRef(0)
-  /** 休息结束后的「自动起跑」定时器；任何其他操作都要把它作废 */
-  const autoBeginTimer = useRef<number | null>(null)
-  /** 自动起跑时吞掉那一条重复的播报（休息结束已经报过动作名和组数） */
-  const suppressAnnounceRef = useRef(false)
-  const cancelAutoBegin = useCallback(() => {
-    if (autoBeginTimer.current !== null) {
-      window.clearTimeout(autoBeginTimer.current)
-      autoBeginTimer.current = null
-    }
-  }, [])
   const stateRef = useRef(state)
   stateRef.current = state
   const settingsRef = useRef(settings)
@@ -409,14 +393,6 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     const prev = prevAnnouncePhase.current
     prevAnnouncePhase.current = state.phase
     if (!settings.ttsOn) return
-    /**
-     * 休息结束那一步刚播过「休息结束，准备 XXX，第 N 组」，
-     * 自动起跑时再念一遍动作名和组数就是纯重复，跳过这一句。
-     */
-    if (suppressAnnounceRef.current) {
-      suppressAnnounceRef.current = false
-      return
-    }
     const text = announcementFor(prev, state)
     if (text) {
       // 播报走大音量通道（合成成文件后用 WebAudio 播，和提示音同增益）
@@ -426,14 +402,8 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.phase, settings.ttsOn, settings.ttsRate])
 
-  /* 离开训练页时闭嘴，别让上一页的话飘到别处；顺带撤掉没跑完的自动起跑 */
-  useEffect(
-    () => () => {
-      void stopTts()
-      cancelAutoBegin()
-    },
-    [cancelAutoBegin],
-  )
+  /* 离开训练页时闭嘴，别让上一页的话飘到别处 */
+  useEffect(() => () => void stopTts(), [])
 
   /* 预热 3-2-1 报数：到点现合成会晚 200-500ms，报数就落在错误的秒上 */
   useEffect(() => {
@@ -535,37 +505,14 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     }
   }
 
-  /**
-   * 休息结束 → 直接进准备倒计时，不再让用户点第二次「开始」。
-   *
-   * 但「休息结束，准备 XXX」这句播报刚起头，3-2-1 的滴答紧跟着就响会盖住人声，
-   * 所以留一点空隙让播报先说完。期间用户要是点了别的（跳过 / 退出），定时器作废。
-   */
-  const onAlarmGo = useCallback(() => {
-    primeAudio()
-    haptics.tap(20)
-    setState((s) => closeAlarm(s, Date.now()))
-    cancelAutoBegin()
-    autoBeginTimer.current = window.setTimeout(() => {
-      autoBeginTimer.current = null
-      const s = stateRef.current
-      // 这 1.2 秒里用户可能已经自己点了开始或跳过，状态不是就绪就不再插手
-      if (s.phase !== 'SET_READY') return
-      suppressAnnounceRef.current = true
-      setState(begin(s, Date.now()))
-    }, AUTO_BEGIN_DELAY_MS)
-  }, [cancelAutoBegin])
-
   const onBegin = useCallback(() => {
-    cancelAutoBegin()
     primeAudio()
     void ensureNotifyPermission()
     haptics.tap(20)
     setState((s) => begin(s, Date.now()))
-  }, [cancelAutoBegin])
+  }, [])
 
   const onComplete = useCallback(() => {
-    cancelAutoBegin()
     const t = Date.now()
     if (t - lastDoneAt.current < DONE_GUARD_MS) return
     lastDoneAt.current = t
@@ -573,22 +520,20 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     haptics.stop()
     haptics.tap(40)
     setState((s) => completeSet(s, t))
-  }, [cancelAutoBegin])
+  }, [])
 
   const onSkipSet = useCallback(() => {
-    cancelAutoBegin()
     haptics.stop()
     setState((s) => skipSet(s, Date.now()))
     showToast('已跳过本组')
-  }, [showToast, cancelAutoBegin])
+  }, [showToast])
 
   const onSkipExercise = useCallback(() => {
-    cancelAutoBegin()
     haptics.stop()
     setState((s) => skipExercise(s, Date.now()))
     setSkipExConfirm(false)
     showToast('已跳过整个动作')
-  }, [showToast, cancelAutoBegin])
+  }, [showToast])
 
   const onPlus15 = useCallback(() => {
     haptics.stop()
@@ -617,7 +562,6 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
 
   /** 统一的离场：没真正开练的会话直接丢掉，别让它变成「训练中」 */
   const leave = (finished: boolean) => {
-    cancelAutoBegin()
     if (!finished && !hasBegunNow()) void discardSession(session.id)
     /**
      * 退出训练页时要不要撤掉待发的通知？
@@ -1043,8 +987,8 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
             {ex.name} · 第 {state.setIndex + 1} / {ex.sets} 组
           </div>
         </div>
-        <button className="btn primary" onClick={onAlarmGo}>
-          开始下一组 · 3·2·1
+        <button className="btn primary" onClick={() => setState((s) => closeAlarm(s, Date.now()))}>
+          开始下一组
         </button>
         {overlays}
       </div>

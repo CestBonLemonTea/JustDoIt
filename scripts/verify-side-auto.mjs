@@ -104,13 +104,13 @@ const alarmBtn = page.locator('.btn.primary').filter({ hasText: '开始下一组
 ok((await alarmBtn.count()) > 0, '休息结束页有「开始下一组」按钮')
 log(`  按钮文案: ${(await alarmBtn.innerText()).trim()}`)
 
-// 点一下 → 应当自动进 3-2-1，不再需要第二次点击
+// 点一下 → 只到就绪态，仍需手动点【开始】（这条路径本次不动）
 await alarmBtn.click()
-await page.waitForTimeout(1800)
+await page.waitForTimeout(800)
 t = await body()
-log(`  点完 1.8s 后: ${t.replace(/\n+/g, ' | ').slice(0, 110)}`)
+log(`  点完 0.8s 后: ${t.replace(/\n+/g, ' | ').slice(0, 110)}`)
 ok(/左侧/.test(t), '第 2 组从左侧开始')
-ok(!(await hasBeginBtn()), '点一次就进 3-2-1，没有【开始】按钮')
+ok(await hasBeginBtn(), '休息结束只到就绪态，仍需手动点【开始】')
 
 log(`[页面错误] ${errors.length ? errors.slice(0, 3).join(' || ') : '无'}`)
 await browser.close()
