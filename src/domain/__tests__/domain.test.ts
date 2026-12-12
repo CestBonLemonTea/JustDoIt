@@ -1331,6 +1331,7 @@ describe('单练：只练一个动作', () => {
       unitLabel: '次',
       sets: 4,
       restSec: 45,
+      perSide: false,
       rawText: '居家替换：跪姿宽距俯卧撑 15次×4组',
     }
     const s = createSubstituteSoloSession(makePlan(), day, base, sub, settings, 'w', 1000)
@@ -1343,6 +1344,26 @@ describe('单练：只练一个动作', () => {
     expect(s.snapshot.exercises[0].cues).toBe('')
     expect(s.records).toHaveLength(4)
     expect(s.snapshot.dayTitle).toBe('跪姿宽距俯卧撑')
+  })
+
+  it('单练替换方案：分侧动作要分左右（原来写死成不分侧）', () => {
+    const day = makeDay()
+    const base = day.exercises[0]
+    const sub = {
+      label: '居家',
+      name: '扶墙单腿RDL',
+      metric: 'reps' as const,
+      value: 12,
+      unitLabel: '次',
+      sets: 3,
+      restSec: 60,
+      perSide: true,
+      rawText: '居家替换：扶墙单腿RDL 12次×3组',
+    }
+    const s = createSubstituteSoloSession(makePlan(), day, base, sub, settings, 'w', 1000)
+    expect(s.snapshot.exercises[0].perSide).toBe(true)
+    // 方案文本也要带上「每侧」，否则编辑器再打开时会丢掉这个信息
+    expect(s.snapshot.exercises[0].rawScheme).toContain('每侧')
   })
 
   it('单练不参与当天进度：latestSessionFor 只认整套训练', () => {

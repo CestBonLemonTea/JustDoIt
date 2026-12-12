@@ -131,13 +131,17 @@ export function createSubstituteSoloSession(
     unitLabel: sub.unitLabel,
     sets: Math.max(1, sub.sets),
     restSec: sub.restSec,
-    perSide: false,
+    /**
+     * 侧别跟替换动作走，别写死 false ——
+     * 「扶墙单腿RDL」这种替换方案单练时，原来不分左右，只有整组替换进去才分。
+     */
+    perSide: sub.perSide,
     rawScheme: buildScheme({
       metric: sub.metric,
       value: sub.value,
       unitLabel: sub.unitLabel,
       sets: Math.max(1, sub.sets),
-      perSide: false,
+      perSide: sub.perSide,
     }),
     cues: '',
     substitutes: [],

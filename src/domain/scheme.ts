@@ -278,7 +278,7 @@ export function canUseForm(raw: string): boolean {
   const strip = (t: string) =>
     t
       .replace(/\s/g, '')
-      .replace(/（每侧）|每侧|每边|单侧|每腿|每只|单手|单腿|单臂|左右各/g, '')
+      .replace(/（每侧）|每侧|每边|单侧|单边|每腿|每只|单手|单腿|单脚|单臂|左右各/g, '')
       .replace(/^保持/, '')
       .replace(/^做/, '')
   return strip(raw) === strip(buildScheme({ ...parsed, perSide: false }))
