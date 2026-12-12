@@ -561,7 +561,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   const hasBegunNow = () => state.exercises.some((ex) => ex.setStartedAt.some((t) => t != null))
 
   /** 统一的离场：没真正开练的会话直接丢掉，别让它变成「训练中」 */
-  const leave = (finished: boolean) => {
+  const leave = (finished: boolean, opts?: { silent?: boolean }) => {
     if (!finished && !hasBegunNow()) void discardSession(session.id)
     /**
      * 退出训练页时要不要撤掉待发的通知？
@@ -569,9 +569,10 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
      * 休息中退出 —— 留着。用户退出去看视频、干别的，正是靠这条通知知道休息结束了。
      * 之前是无条件撤销，于是「休息 90 秒，最后只听到语音，通知没响」。
      * 其他阶段退出 —— 撤掉。那是「本组到点」的提醒，人都不练了没意义。
+     * 用户显式点了「不提醒」—— 一律撤掉，这是他的明示选择（见 keepNotifyOnLeave）。
      */
-    if (!keepNotifyOnLeave(stateRef.current.phase, finished)) {
-      void cancelIfPending('退出训练')
+    if (!keepNotifyOnLeave(stateRef.current.phase, finished, opts?.silent)) {
+      void cancelIfPending(opts?.silent ? '退出训练（用户选择不提醒）' : '退出训练')
     }
     onExit(finished)
   }
@@ -591,7 +592,12 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     const records = toRecords(stateRef.current, session.id)
     void saveSession({ ...session, records, stretchRemindAt: at }).then(() => {
       void scheduleStretchReminder(at, session.id, m)
-      leave(false)
+      /**
+       * 选了「休息 X 分钟」= 主动把拉伸往后推，
+       * 那条 60 秒后响的「休息结束，该练拉伸了」就成了噪音，一并撤掉，
+       * 只留 X 分钟后的拉伸提醒（id=1002，不会被这里误撤）。
+       */
+      leave(false, { silent: true })
     })
   }
 
@@ -726,7 +732,8 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
             onClick={() => {
               setRestPicker(false)
               haptics.stop()
-              leave(false)
+              // 用户明确选了「不提醒」，休息到点那条也得撤掉，否则一分钟后照样弹
+              leave(false, { silent: true })
             }}
           >
             直接退出，不提醒

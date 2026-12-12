@@ -24,6 +24,7 @@ import {
   skipRest,
   skipSet,
   switchSide,
+  switchSubstitute,
   skippedSets,
   tick,
   timingRemainingMs,
@@ -1069,6 +1070,11 @@ describe('休息中退出训练页，通知要留着', () => {
     expect(keepNotifyOnLeave('SET_READY', false)).toBe(false)
     expect(keepNotifyOnLeave('SET_LEADIN', false)).toBe(false)
   })
+  it('用户显式选「不提醒」→ 任何阶段都撤掉（含休息中）', () => {
+    expect(keepNotifyOnLeave('TRANSITION_REST', false, true)).toBe(false)
+    expect(keepNotifyOnLeave('REST', false, true)).toBe(false)
+    expect(keepNotifyOnLeave('SET_ACTIVE', false, true)).toBe(false)
+  })
 })
 
 /* ------------------------------ 轮转训练（v1.12） ------------------------------ */
@@ -1538,5 +1544,71 @@ describe('每侧动作：换边', () => {
     st = completeSet(st, 1000)
     expect(st.setIndex).toBe(1)
     expect(st.exercises[0].setStatus[0]).toBe('done')
+  })
+
+  it('替换成不分侧的动作：侧别关掉，当前右侧退回左侧', () => {
+    const snap = sideSnap('reps', 10)
+    snap.exercises[0].substitutes = [
+      {
+        label: '居家',
+        name: '平板支撑',
+        metric: 'duration',
+        value: 30,
+        unitLabel: '秒',
+        sets: 2,
+        restSec: 30,
+        perSide: false,
+        rawText: '居家替换：平板支撑 30秒×2组',
+      },
+    ]
+    let st = begin(createTrainState(snap, OPTS), 0)
+    st = switchSide(st, 500) // 先换到右侧
+    expect(st.side).toBe(1)
+    const r = switchSubstitute(st, '居家', 1000)
+    expect(r.state.exercises[0].name).toBe('平板支撑')
+    expect(r.state.exercises[0].perSide).toBe(false)
+    expect(r.state.side).toBe(0)
+  })
+
+  it('替换成同样分侧的动作：继续分左右', () => {
+    const snap = sideSnap('reps', 10)
+    snap.exercises[0].substitutes = [
+      {
+        label: '居家',
+        name: '单臂划船',
+        metric: 'reps',
+        value: 12,
+        unitLabel: '次',
+        sets: 2,
+        restSec: 30,
+        perSide: true,
+        rawText: '居家替换：单臂划船 12次×2组（每侧）',
+      },
+    ]
+    const st = createTrainState(snap, OPTS)
+    const r = switchSubstitute(st, '居家', 1000)
+    expect(r.state.exercises[0].perSide).toBe(true)
+  })
+
+  it('换回原动作：侧别恢复成原动作的', () => {
+    const snap = sideSnap('reps', 10)
+    snap.exercises[0].substitutes = [
+      {
+        label: '居家',
+        name: '平板支撑',
+        metric: 'duration',
+        value: 30,
+        unitLabel: '秒',
+        sets: 2,
+        restSec: 30,
+        perSide: false,
+        rawText: '居家替换：平板支撑 30秒×2组',
+      },
+    ]
+    let st = switchSubstitute(createTrainState(snap, OPTS), '居家', 1000).state
+    expect(st.exercises[0].perSide).toBe(false)
+    st = switchSubstitute(st, null, 2000).state
+    expect(st.exercises[0].name).toBe('侧平板支撑')
+    expect(st.exercises[0].perSide).toBe(true)
   })
 })

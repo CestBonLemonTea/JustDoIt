@@ -171,6 +171,8 @@ function makeSubstitute(label: string, body: string): Substitute | null {
     unitLabel: p.unitLabel,
     sets: p.sets,
     restSec: rest.restSec,
+    /** 替换动作自己写没写「每侧」，决定换过去之后还要不要分左右 */
+    perSide: p.perSide,
     rawText: `${label}替换：${body}`.replace(/\n/g, ' '),
   }
 }

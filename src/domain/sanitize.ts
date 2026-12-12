@@ -37,6 +37,7 @@ function sanitizeSubstitute(raw: unknown): Substitute | null {
     unitLabel: str(raw.unitLabel, '次'),
     sets: Math.max(1, Math.round(num(raw.sets, 1))),
     restSec: Math.max(0, Math.round(num(raw.restSec, 60))),
+    perSide: raw.perSide === true,
     rawText: str(raw.rawText, name),
   }
 }

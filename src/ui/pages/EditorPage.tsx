@@ -500,6 +500,7 @@ function AddSubstitute({ onAdd }: { onAdd: (s: Substitute) => void }) {
       unitLabel: p.unitLabel,
       sets: Math.max(1, p.sets),
       restSec: 60,
+      perSide: p.perSide,
       rawText: `${label}：${name} ${scheme}`,
     })
     setName('')

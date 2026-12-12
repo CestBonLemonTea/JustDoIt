@@ -40,7 +40,15 @@ export interface RTExercise {
   setStartedAt: Array<number | null>
   setCompletedAt: Array<number | null>
   /** 原始计划值，用于「还原」替换 */
-  origin: { name: string; metric: Metric; value: number; unitLabel: string; sets: number; restSec: number }
+  origin: {
+    name: string
+    metric: Metric
+    value: number
+    unitLabel: string
+    sets: number
+    restSec: number
+    perSide: boolean
+  }
 }
 
 export interface TrainState {
@@ -126,7 +134,15 @@ export function createTrainState(
       setExtra: extra,
       setStartedAt: startedAt,
       setCompletedAt: completedAt,
-      origin: { name: e.name, metric: e.metric, value: e.value, unitLabel: e.unitLabel, sets: Math.max(1, e.sets), restSec: e.restSec },
+      origin: {
+        name: e.name,
+        metric: e.metric,
+        value: e.value,
+        unitLabel: e.unitLabel,
+        sets: Math.max(1, e.sets),
+        restSec: e.restSec,
+        perSide: e.perSide,
+      },
     }
   })
 
@@ -620,6 +636,12 @@ export function switchSubstitute(
     ex.unitLabel = sub.unitLabel
     ex.sets = Math.max(processed, sub.sets)
     ex.restSec = sub.restSec
+    /**
+     * 侧别跟着替换动作走。
+     * 原来漏了这一句：把「侧平板支撑（每侧）」换成平板支撑后，
+     * 界面还分左右、还要换边，等于白做两遍。
+     */
+    ex.perSide = sub.perSide
     ex.usedSubstitute = sub.label
   } else {
     ex.name = ex.origin.name
@@ -628,8 +650,15 @@ export function switchSubstitute(
     ex.unitLabel = ex.origin.unitLabel
     ex.sets = Math.max(processed, ex.origin.sets)
     ex.restSec = ex.origin.restSec
+    ex.perSide = ex.origin.perSide
     ex.usedSubstitute = null
   }
+
+  /**
+   * 换到不分侧的动作时，若当前停在「右侧」，要退回左侧。
+   * 否则界面上会留下一个不存在的「右侧」，换边按钮也没了，只能一直卡在右边。
+   */
+  if (!ex.perSide) n.side = 0
 
   while (ex.setStatus.length < ex.sets) {
     ex.setStatus.push('pending')
@@ -739,8 +768,11 @@ export function formatMMSS(ms: number): string {
  * 休息中退出 → 保留。用户退出去看视频/干别的，正是靠这条通知知道休息结束。
  *   之前无条件撤销，结果「休息 90 秒，最后只听到语音，通知没响」。
  * 其他阶段退出 → 撤掉。那是「本组到点」的提醒，人都不练了没意义。
+ * 用户显式选了「不提醒」（silent）→ 一律撤掉。这是他的明示选择，
+ *   不能被「休息中退出仍提醒」的默认策略覆盖，否则点了不提醒还会响。
  */
-export function keepNotifyOnLeave(phase: Phase, finished: boolean): boolean {
+export function keepNotifyOnLeave(phase: Phase, finished: boolean, silent = false): boolean {
   if (finished) return false
+  if (silent) return false
   return phase === 'REST' || phase === 'TRANSITION_REST'
 }

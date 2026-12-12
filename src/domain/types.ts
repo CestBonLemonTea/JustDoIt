@@ -57,6 +57,8 @@ export interface Substitute {
   unitLabel: string
   sets: number
   restSec: number
+  /** 这个替换动作是否分左右侧（原动作分侧、替换成平板支撑这种就该是 false） */
+  perSide: boolean
   rawText: string
 }
 
