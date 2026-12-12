@@ -1183,6 +1183,27 @@ select:focus {
   vertical-align: middle;
 }
 
+/*
+ * 替换方案行：右边多了「单练 / 编辑 / 删除」三个按钮，
+ * 再让名字和次数挤一行就互相压字了 —— 改成名字一行、次数一行。
+ */
+.preview-row.sub-row .n {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  white-space: normal;
+}
+.preview-row.sub-row .n-main {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preview-row.sub-row .sub-v {
+  font-size: 11.5px;
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ------------------------------- 浮层 ------------------------------- */
 
 .modal-mask {
@@ -1576,10 +1597,16 @@ select:focus {
   white-space: nowrap;
 }
 
-/* 动作名 + 侧别标识同一行；中间隔两个字宽，名字太长就自己收窄换行 */
+/*
+ * 动作名 + 侧别标识同一行，中间隔两个字宽。
+ *
+ * 用 baseline 而不是 center：名字换行时，胶囊要贴着**第一行**末尾，
+ * 而不是吊在两行中间的右侧（那样看着跟名字没关系）。
+ * 胶囊是 flex 项，不会被挤到下一行，也就不会消失。
+ */
 .ex-name-row {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   flex-wrap: nowrap;
   gap: 10px;
   min-width: 0;
@@ -1939,6 +1966,24 @@ select:focus {
   background: var(--accent-soft);
   border: 1px solid var(--accent-border, rgba(255, 106, 43, 0.35));
   white-space: nowrap;
+}
+
+/* 列表行里的小图标按钮（编辑 ✎ / 删除 ✕），和行高对齐，不抢「单练」的位置 */
+.row-icon {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+}
+.row-icon:active {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
 }
 
 /* 临时休息：空心虚线灰，和「休息日」区分开 */

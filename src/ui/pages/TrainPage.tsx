@@ -884,6 +884,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
           <div className="sub">
             {ex.name} · 第 {state.setIndex + 1} / {ex.sets} 组
           </div>
+          {ex.perSide && state.side === 0 && <div className="sub">点「完成」后自动开始右侧</div>}
           {settings.vibrateOnTimeUp && <div className="vibrating">持续震动中</div>}
         </div>
         <div className="train-actions">

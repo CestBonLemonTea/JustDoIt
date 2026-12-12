@@ -19,9 +19,20 @@ const SETS_RE = /(\d+)\s*组/
 const DURATION_RE = /(\d+(?:\.\d+)?)\s*(分钟|分|min|秒|s(?![a-zA-Z]))/
 const REPS_RE = /(\d+(?:\.\d+)?)\s*(次|圈|个|米|m(?![a-zA-Z]))/
 // 单侧动作的各种写法：每侧 / 每边 / 单侧 / 每腿 / 每只 / 单手…
-const SIDE_WORDS = '每侧|每边|单侧|每腿|每只|单手|单腿|单臂|左右各'
+const SIDE_WORDS = '每侧|每边|单侧|单边|每腿|每只|单手|单腿|单脚|单臂|左右各'
 const PER_SIDE_RE = new RegExp(`[（(]\\s*(${SIDE_WORDS})\\s*[）)]|${SIDE_WORDS}`)
+/**
+ * 动作名里带这些词，本身就是单侧动作 —— 「单腿臀桥 10次×3组」
+ * 方案里不会写「每侧」，但实际就是左右各做一遍。
+ * 注意只认这几个搭配：「单杠」不是单侧动作，别误伤。
+ */
+const SINGLE_SIDE_NAME_RE = /单(边|侧|腿|手|脚|臂)/
 const REST_RANGE_RE = /(\d+)\s*[-~～到至]\s*(\d+)/
+
+/** 动作名是否暗示「左右各做一遍」 */
+export function nameImpliesPerSide(name: string): boolean {
+  return SINGLE_SIDE_NAME_RE.test(name || '')
+}
 
 const DURATION_UNITS: Record<string, string> = {
   分钟: '分钟',
@@ -171,8 +182,11 @@ function makeSubstitute(label: string, body: string): Substitute | null {
     unitLabel: p.unitLabel,
     sets: p.sets,
     restSec: rest.restSec,
-    /** 替换动作自己写没写「每侧」，决定换过去之后还要不要分左右 */
-    perSide: p.perSide,
+    /**
+     * 替换动作自己写没写「每侧」，决定换过去之后还要不要分左右。
+     * 名字里带「单腿/单手/单边」的也算 —— 这类动作方案里通常不会重复写「每侧」。
+     */
+    perSide: p.perSide || nameImpliesPerSide(name),
     rawText: `${label}替换：${body}`.replace(/\n/g, ' '),
   }
 }

@@ -157,9 +157,12 @@ async function run(label, gifMode) {
   await page.waitForTimeout(1200)
 
   // 倒计时阶段（SET_LEADIN 是全屏页，不在这个布局里）
-  await waitText(/时 间 到|左侧/, 15000)
+  await waitText(/时 间 到/, 20000)
 
-  // 等左侧到点自动换边。换边后立刻进 3-2-1 全屏页（没有卡片布局），
+  // 到点后停在「时间到」，点完成才换边（新流程）
+  await page.locator('.btn.success').filter({ hasText: /完\s*成/ }).first().click()
+
+  // 换边后立刻进 3-2-1 全屏页（没有卡片布局），
   // 所以要等到标识变成「右侧」再看 —— 这正是原来「换边后标识消失」的现场。
   const waitSide = async (want, ms) => {
     const t0 = Date.now()
@@ -172,7 +175,7 @@ async function run(label, gifMode) {
   }
 
   info = await waitSide('右侧', 25000)
-  ok(!!info, '左侧到点后换到右侧，标识还在')
+  ok(!!info, '左侧点完成后换到右侧，标识还在')
   log(`  换边后: ${JSON.stringify(info)}`)
   ok(info?.count === 1, '换边后标识仍在（bug 已修）')
   ok(info?.nextToName === true, '换边后标识仍在动作名后面')

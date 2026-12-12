@@ -2,7 +2,7 @@
  * 导入中间层：所有来源（Markdown / Excel / 手动）先归一成 ParsedDay[]，再统一构建 Plan。
  * 这样解析器只关心"怎么读表"，业务规则（标签、组数、休息、替换）只写一遍。
  */
-import { parseRest, parseScheme, parseSubstitutes, normalizeTag } from '../domain/scheme'
+import { parseRest, parseScheme, parseSubstitutes, normalizeTag, nameImpliesPerSide } from '../domain/scheme'
 import type { DayPlan, Exercise, Plan, SourceType, Weekday } from '../domain/types'
 import { WEEKDAY_LABEL } from '../domain/types'
 
@@ -51,18 +51,20 @@ export function buildExercise(row: RawRow, order: number, defaultLeadIn = 3): Ex
   const needsConfirm = [...parsed.needsConfirm]
   if (rest.restNeedsConfirm) needsConfirm.push('restSec')
   if (!row.name?.trim()) needsConfirm.push('name')
+  const name = normalizeText(row.name) || '未命名动作'
 
   return {
     id: uid('ex'),
     order,
-    name: normalizeText(row.name) || '未命名动作',
+    name,
     tag: normalizeTag(row.tag),
     rawScheme: schemeText,
     metric: parsed.metric,
     value: parsed.value,
     unitLabel: parsed.unitLabel,
     sets: Math.max(1, parsed.sets),
-    perSide: parsed.perSide,
+    // 名字里带「单腿/单手/单边」的，方案里不写「每侧」也算左右各做一遍
+    perSide: parsed.perSide || nameImpliesPerSide(name),
     restSec: rest.restSec,
     restSecRaw: rest.restSecRaw,
     restNeedsConfirm: rest.restNeedsConfirm,

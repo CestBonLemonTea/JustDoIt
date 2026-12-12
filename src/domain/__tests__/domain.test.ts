@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { parseScheme, parseRest, parseSubstitutes, parseWeekday, buildScheme, canUseForm } from '../scheme'
+import {
+  parseScheme,
+  parseRest,
+  parseSubstitutes,
+  parseWeekday,
+  buildScheme,
+  canUseForm,
+  nameImpliesPerSide,
+} from '../scheme'
 import { forceGifLoop } from '../../platform/gifLoop'
 import { announcementFor, speechCues } from '../announce'
 import { isNewer } from '../../platform/update'
@@ -19,7 +27,6 @@ import {
   pauseTiming,
   plus15,
   resumeTiming,
-  SIDE_SWITCH_DELAY_MS,
   skipExercise,
   skipRest,
   skipSet,
@@ -37,7 +44,7 @@ import { DEFAULT_SETTINGS } from '../types'
 import { createSession, createSoloSession, createSubstituteSoloSession } from '../session'
 import { latestSessionFor } from '../progress'
 import { parseMarkdownPlan } from '../../import/markdown'
-import { toPlan } from '../../import/raw'
+import { toPlan, buildExercise } from '../../import/raw'
 import { progressOfSession } from '../progress'
 import { overallStats, streakDays, recentWeeks } from '../stats'
 import { sanitizePlan, sanitizeSession, sanitizeSettings } from '../sanitize'
@@ -75,6 +82,40 @@ describe('方案解析（附录 A.2）', () => {
     expect(p.sets).toBe(1)
     expect(p.needsConfirm).toContain('sets')
     expect(p.needsConfirm).toContain('scheme')
+  })
+})
+
+describe('动作名里的「单」也算分侧', () => {
+  it.each(['单腿臀桥', '单手哑铃划船', '单边硬拉', '单侧平板支撑', '单脚提踵', '单臂划船'])(
+    '%s → 分左右',
+    (name) => {
+      expect(nameImpliesPerSide(name)).toBe(true)
+    },
+  )
+
+  it.each(['深蹲', '平板支撑', '单杠悬垂', '简单拉伸', '双杠臂屈伸'])('%s → 不分左右', (name) => {
+    expect(nameImpliesPerSide(name)).toBe(false)
+  })
+
+  it('替换方案：名字带「单腿」即使没写「每侧」也分侧', () => {
+    const subs = parseSubstitutes('居家替换：单腿臀桥 12次×3组')
+    expect(subs[0].perSide).toBe(true)
+    expect(subs[0].name).toBe('单腿臀桥')
+  })
+
+  it('替换方案：普通名字仍按单侧处理', () => {
+    const subs = parseSubstitutes('居家替换：平板支撑 30秒×3组')
+    expect(subs[0].perSide).toBe(false)
+  })
+
+  it('导入动作：名字带「单」直接标分侧', () => {
+    const ex = buildExercise({ name: '单腿臀桥', tag: '训练', scheme: '12次×3组', rest: '60', subs: [] }, 0)
+    expect(ex.perSide).toBe(true)
+  })
+
+  it('导入动作：「单杠」不会被误判成分侧', () => {
+    const ex = buildExercise({ name: '单杠悬垂', tag: '训练', scheme: '30秒×2组', rest: '60', subs: [] }, 0)
+    expect(ex.perSide).toBe(false)
   })
 })
 
@@ -1459,7 +1500,7 @@ describe('每侧动作：换边', () => {
     let st = begin(createTrainState(snap, OPTS), 0)
     expect(st.exercises[0].setStartedAt[0]).toBe(0)
     st = tick(st, 30_000) // 左侧到点
-    st = tick(st, 30_000 + SIDE_SWITCH_DELAY_MS) // 自动换边并起跑
+    st = completeSet(st, 31_000) // 用户点完成 → 换边并起跑右侧
     expect(st.side).toBe(1)
     expect(st.exercises[0].setStartedAt[0]).toBe(0)
   })
@@ -1473,18 +1514,20 @@ describe('每侧动作：换边', () => {
     expect(st.side).toBe(0)
   })
 
-  it('计时到点后自动换边，组数不变', () => {
+  it('计时到点后停在左侧等「完成」，不自动换边', () => {
     let st = begin(createTrainState(sideSnap('duration', 30), OPTS), 0)
     expect(st.phase).toBe('SET_TIMING')
     st = tick(st, 30_000)
     expect(st.phase).toBe('SET_TIMEUP')
     expect(st.side).toBe(0)
-    // 余量没到之前不换，让提示音先响完
-    st = tick(st, 30_000 + SIDE_SWITCH_DELAY_MS - 1)
+    // 以前这里 2.5 秒后会自己换边，现在必须等用户点完成
+    st = tick(st, 60_000)
     expect(st.side).toBe(0)
-    st = tick(st, 30_000 + SIDE_SWITCH_DELAY_MS)
+    expect(st.phase).toBe('SET_TIMEUP')
+    expect(st.setIndex).toBe(0)
+    // 点了完成才换到右侧，并直接起跑
+    st = completeSet(st, 61_000)
     expect(st.side).toBe(1)
-    // 换边即起跑：leadInSec=0 的计时型直接进右侧计时
     expect(st.phase).toBe('SET_TIMING')
     expect(st.setIndex).toBe(0)
   })

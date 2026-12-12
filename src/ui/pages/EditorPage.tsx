@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../../data/store'
 import type { DayPlan, Exercise, Metric, Plan, Substitute, Tag, Weekday } from '../../domain/types'
 import { TAGS, TAG_META, WEEKDAY_LABEL } from '../../domain/types'
-import { buildScheme, canUseForm, parseRest, parseScheme } from '../../domain/scheme'
+import { buildScheme, canUseForm, nameImpliesPerSide, parseRest, parseScheme } from '../../domain/scheme'
 import { buildExercise, uid } from '../../import/raw'
 import { BackFab, Segmented, Toggle } from '../components'
 
@@ -21,6 +21,8 @@ export function EditorPage({
   const { data, savePlan, showToast } = useApp()
   const [selDay, setSelDay] = useState<Weekday>(weekday)
   const [openId, setOpenId] = useState<string | null>(null)
+  /** 正在编辑的替换方案：哪个动作的第几条 */
+  const [editingSub, setEditingSub] = useState<{ exId: string; index: number } | null>(null)
 
   const day = useMemo(() => data.plan.days.find((d) => d.weekday === selDay), [data.plan, selDay])
   const [titleDraft, setTitleDraft] = useState(day?.title ?? '')
@@ -395,37 +397,67 @@ export function EditorPage({
                   <label style={{ fontSize: 11.5, color: 'var(--muted-2)' }}>
                     替换方案（{ex.substitutes.length}）
                   </label>
-                  {ex.substitutes.map((sub, i) => (
-                    <div className="preview-row" key={`${sub.label}-${i}`}>
-                      <span className="n">
-                        <b style={{ color: 'var(--accent)' }}>{sub.label}</b> {sub.name}
-                      </span>
-                      <span className="v">
-                        {sub.metric === 'duration' ? `${sub.value}秒` : `${sub.value}${sub.unitLabel}`} ×{' '}
-                        {sub.sets} 组
-                      </span>
-                      <button
-                        className="solo-mini"
-                        onClick={() => day && onSolo(day, ex, sub)}
-                        aria-label={`单练${sub.name}`}
-                        title={`只练${sub.name}`}
-                      >
-                        ▶ 单练
-                      </button>
-                      <button
-                        style={{ color: 'var(--muted-2)', fontSize: 12 }}
-                        onClick={() =>
+                  {ex.substitutes.map((sub, i) =>
+                    editingSub?.exId === ex.id && editingSub.index === i ? (
+                      <SubstituteForm
+                        key={`edit-${sub.label}-${i}`}
+                        initial={sub}
+                        submitText="保存"
+                        onSubmit={(next) => {
                           mutate((plan) => {
                             const d = plan.days.find((x) => x.weekday === selDay)
                             const target = d?.exercises.find((e) => e.id === ex.id)
-                            if (target) target.substitutes.splice(i, 1)
+                            if (target) target.substitutes.splice(i, 1, next)
                           })
-                        }
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  ))}
+                          setEditingSub(null)
+                        }}
+                        onCancel={() => setEditingSub(null)}
+                      />
+                    ) : (
+                      <div className="preview-row sub-row" key={`${sub.label}-${i}`}>
+                        <span className="n">
+                          <span className="n-main">
+                            <b style={{ color: 'var(--accent)' }}>{sub.label}</b> {sub.name}
+                          </span>
+                          <span className="sub-v">
+                            {sub.metric === 'duration' ? `${sub.value}秒` : `${sub.value}${sub.unitLabel}`} ×{' '}
+                            {sub.sets} 组{sub.perSide ? ' · 每侧' : ''}
+                          </span>
+                        </span>
+                        <button
+                          className="solo-mini"
+                          onClick={() => day && onSolo(day, ex, sub)}
+                          aria-label={`单练${sub.name}`}
+                          title={`只练${sub.name}`}
+                        >
+                          ▶ 单练
+                        </button>
+                        <button
+                          className="row-icon"
+                          onClick={() => setEditingSub({ exId: ex.id, index: i })}
+                          aria-label={`编辑${sub.name}`}
+                          title="编辑这条替换方案"
+                        >
+                          ✎
+                        </button>
+                        <button
+                          className="row-icon"
+                          style={{ color: 'var(--muted-2)', fontSize: 12 }}
+                          onClick={() =>
+                            mutate((plan) => {
+                              const d = plan.days.find((x) => x.weekday === selDay)
+                              const target = d?.exercises.find((e) => e.id === ex.id)
+                              if (target) target.substitutes.splice(i, 1)
+                            })
+                          }
+                          aria-label={`删除${sub.name}`}
+                          title="删除"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ),
+                  )}
                   <AddSubstitute
                     onAdd={(sub) =>
                       mutate((plan) => {
@@ -473,9 +505,6 @@ export function EditorPage({
 
 function AddSubstitute({ onAdd }: { onAdd: (s: Substitute) => void }) {
   const [open, setOpen] = useState(false)
-  const [label, setLabel] = useState('居家')
-  const [name, setName] = useState('')
-  const [scheme, setScheme] = useState('')
 
   if (!open) {
     return (
@@ -489,23 +518,58 @@ function AddSubstitute({ onAdd }: { onAdd: (s: Substitute) => void }) {
     )
   }
 
+  return (
+    <SubstituteForm
+      submitText="添加"
+      onSubmit={(s) => {
+        onAdd(s)
+        setOpen(false)
+      }}
+      onCancel={() => setOpen(false)}
+    />
+  )
+}
+
+/**
+ * 新增 / 编辑替换方案的同一个表单。
+ * 传了 initial 就是编辑（回填原值），不传就是新增。
+ */
+function SubstituteForm({
+  initial,
+  submitText,
+  onSubmit,
+  onCancel,
+}: {
+  initial?: Substitute
+  submitText: string
+  onSubmit: (s: Substitute) => void
+  onCancel: () => void
+}) {
+  const [label, setLabel] = useState(initial?.label ?? '居家')
+  const [name, setName] = useState(initial?.name ?? '')
+  /** 编辑时把已有数值还原成方案文本，改完重新解析 */
+  const [scheme, setScheme] = useState(() => {
+    if (!initial) return ''
+    const unit = initial.metric === 'duration' ? '秒' : initial.unitLabel
+    return `${initial.value}${unit}×${initial.sets}组${initial.perSide ? '（每侧）' : ''}`
+  })
+
   const submit = () => {
     if (!name.trim()) return
     const p = parseScheme(scheme || '10次×3组')
-    onAdd({
+    onSubmit({
       label: label.trim() || '替换',
       name: name.trim(),
       metric: p.metric,
       value: p.value,
       unitLabel: p.unitLabel,
       sets: Math.max(1, p.sets),
-      restSec: 60,
-      perSide: p.perSide,
+      // 编辑时保留原来的休息时长，别把用户改过的值重置成 60
+      restSec: initial?.restSec ?? 60,
+      // 名字里带「单腿/单手/单边」的，方案不写「每侧」也算分侧
+      perSide: p.perSide || nameImpliesPerSide(name),
       rawText: `${label}：${name} ${scheme}`,
     })
-    setName('')
-    setScheme('')
-    setOpen(false)
   }
 
   return (
@@ -523,11 +587,11 @@ function AddSubstitute({ onAdd }: { onAdd: (s: Substitute) => void }) {
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="跪姿宽距俯卧撑" />
       </div>
       <div className="full btn-row">
-        <button className="btn secondary" style={{ height: 38 }} onClick={() => setOpen(false)}>
+        <button className="btn secondary" style={{ height: 38 }} onClick={onCancel}>
           取消
         </button>
         <button className="btn primary" style={{ height: 38 }} onClick={submit}>
-          添加
+          {submitText}
         </button>
       </div>
     </div>

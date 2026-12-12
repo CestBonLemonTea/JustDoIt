@@ -433,20 +433,13 @@ export function tick(s: TrainState, now: number): TrainState {
     return n
   }
   /**
-   * 每侧动作：左侧到点后自动换边，并直接起跑右侧的准备倒计时。
-   * 留 2.5 秒余量，让「时间到」的提示音和震动先响完，再切到右侧。
+   * 每侧动作到点后**不自动换边**。
+   *
+   * 用户明确要的流程是：左侧 30s → 时间到 → 自己点「完成」→ 右侧自动 3-2-1。
+   * 自动换边会抢在用户确认之前就把计时重置，等于替他按了完成。
    */
-  if (s.phase === 'SET_TIMEUP' && s.timeUpAt !== null) {
-    const ex = s.exercises[s.exIndex]
-    if (ex?.perSide && s.side === 0 && now - s.timeUpAt >= SIDE_SWITCH_DELAY_MS) {
-      return switchSideAndBegin(s, now)
-    }
-  }
   return s
 }
-
-/** 每侧动作：计时到点后留给提示音的余量，之后自动换到另一侧 */
-export const SIDE_SWITCH_DELAY_MS = 2500
 
 /**
  * 换到另一侧（左侧 → 右侧）。

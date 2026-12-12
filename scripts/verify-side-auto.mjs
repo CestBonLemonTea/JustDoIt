@@ -79,13 +79,22 @@ await page.waitForTimeout(1000)
 t = await body()
 ok(!(await hasBeginBtn()), '点开始后进入倒计时，【开始】按钮消失')
 
-// 等左侧到点，再等自动换边的 2.5 秒余量
+// 等左侧到点：停在「时间到」，不自动换边
 await waitText(/时 间 到/)
 log('  左侧已到点')
+t = await body()
+ok(/第 1 \/ 2 组/.test(t), '左侧到点后停在「时间到」，组数没被推进')
+ok(/点「完成」后自动开始右侧/.test(t), '时间到页给出「点完成后自动开始右侧」提示')
+await page.waitForTimeout(3000) // 以前这里 2.5 秒会自动换边
+t = await body()
+ok(/时 间 到/.test(t), '等 3 秒也不自动换边')
+
+// 点完成 → 右侧自动 3-2-1
+await page.locator('.btn.success').filter({ hasText: /完\s*成/ }).first().click()
 await waitText(/右侧/, 8000)
 t = await body()
 log(`  换边后: ${t.replace(/\n+/g, ' | ').slice(0, 110)}`)
-ok(/右侧/.test(t), '左侧到点后自动换到右侧')
+ok(/右侧/.test(t), '点完成后换到右侧')
 
 // 关键断言：换边后不需要再点开始，直接进 3-2-1
 ok(!(await hasBeginBtn()), '换边后没有【开始】按钮 —— 已自动进入 3-2-1')
