@@ -1676,3 +1676,100 @@ describe('每侧动作：换边', () => {
     expect(st.exercises[0].perSide).toBe(true)
   })
 })
+
+/* ---------------------- 热身 / 拉伸段内部的切换休息（v1.15.12） ---------------------- */
+
+describe('热身段 / 拉伸段内部切换固定休息 15 秒', () => {
+  const OPTS = {
+    weekKey: '2026-12-14',
+    transitionRestSec: 60,
+    vibrateOnTimeUp: false,
+    soundOn: false,
+    startedAt: 0,
+  }
+
+  const ex = (id: string, tag: '热身' | '训练' | '拉伸', sets = 1, restSec = 90) => ({
+    exerciseId: id,
+    name: id,
+    tag,
+    metric: 'reps' as const,
+    value: 10,
+    unitLabel: '次',
+    sets,
+    restSec,
+    leadInSec: 0,
+    perSide: false,
+    rawScheme: `10次×${sets}组`,
+    cues: '',
+    substitutes: [],
+  })
+
+  const snap = (list: ReturnType<typeof ex>[]): SessionSnapshot => ({
+    planId: 'p',
+    planName: '分段',
+    dayTitle: '分段',
+    weekday: 1,
+    mode: 'sequence',
+    exercises: list,
+  })
+
+  /** 做完当前这一组（只适用于 1 组的动作） */
+  function finish(st: TrainState, now: number): TrainState {
+    return completeSet(begin(st, now), now + 1000)
+  }
+
+  it('热身1 → 热身2：固定 15 秒，不遵循切换动作间隔也不看动作自身休息', () => {
+    const s = createTrainState(snap([ex('热身1', '热身'), ex('热身2', '热身'), ex('深蹲', '训练')]), OPTS)
+    const st = finish(s, 0)
+    expect(st.phase).toBe('TRANSITION_REST')
+    expect(st.restTotalMs).toBe(15_000)
+    expect(st.exIndex).toBe(1)
+  })
+
+  it('最后一个热身 → 训练1：仍遵循切换动作间隔（max(动作休息, 过渡休息)）', () => {
+    const s = createTrainState(
+      snap([ex('热身1', '热身'), ex('热身2', '热身', 1, 30), ex('深蹲', '训练')]),
+      OPTS,
+    )
+    let st = finish(s, 0) // 热身1 → 热身2，15s
+    st = skipRest(st, 20_000)
+    st = finish(st, 30_000) // 热身2 → 训练1
+    expect(st.phase).toBe('TRANSITION_REST')
+    expect(st.exIndex).toBe(2)
+    // max(30, 60) = 60
+    expect(st.restTotalMs).toBe(60_000)
+  })
+
+  it('最后一个训练 → 拉伸1：遵循切换动作间隔，且仍进过渡休息（保留「休息一下再拉伸」入口）', () => {
+    const s = createTrainState(
+      snap([ex('深蹲', '训练', 1, 30), ex('拉伸1', '拉伸')]),
+      OPTS,
+    )
+    const st = finish(s, 0)
+    expect(st.phase).toBe('TRANSITION_REST')
+    expect(st.restKind).toBe('transition')
+    expect(st.exIndex).toBe(1)
+    expect(st.restTotalMs).toBe(60_000)
+  })
+
+  it('拉伸1 → 拉伸2：固定 15 秒', () => {
+    const s = createTrainState(
+      snap([ex('深蹲', '训练'), ex('拉伸1', '拉伸'), ex('拉伸2', '拉伸')]),
+      OPTS,
+    )
+    let st = finish(s, 0)
+    st = skipRest(st, 100_000)
+    st = finish(st, 110_000) // 拉伸1 → 拉伸2
+    expect(st.phase).toBe('TRANSITION_REST')
+    expect(st.restTotalMs).toBe(15_000)
+    expect(st.exIndex).toBe(2)
+  })
+
+  it('同一热身动作的多组之间仍用动作自身的组间休息，不套 15 秒', () => {
+    const s = createTrainState(snap([ex('热身1', '热身', 2, 40), ex('热身2', '热身')]), OPTS)
+    const st = finish(s, 0)
+    expect(st.phase).toBe('REST')
+    expect(st.restTotalMs).toBe(40_000)
+    expect(st.setIndex).toBe(1)
+  })
+})

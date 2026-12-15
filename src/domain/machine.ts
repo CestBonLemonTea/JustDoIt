@@ -86,6 +86,14 @@ export interface TrainState {
 export const LEADIN_GO_MS = 600
 export const VIBRATE_SAFETY_MS = 60_000
 
+/**
+ * 热身段 / 拉伸段内部，动作之间的切换休息固定 15 秒。
+ *
+ * 热身和拉伸本来就是连贯的一串动作，中间不需要按「切换动作间隔」歇那么久；
+ * 但「最后一个热身 → 训练」「最后一个训练 → 拉伸」这两个跨段切换仍按设置来。
+ */
+export const INTRA_SEGMENT_GAP_SEC = 15
+
 export function createTrainState(
   snapshot: SessionSnapshot,
   opts: {
@@ -351,7 +359,22 @@ function advanceAfterSet(s: TrainState, now: number): TrainState {
   s.side = 0
   const crossedCycle = s.mode === 'circuit' && next.set > s.setIndex
   const isTransition = s.mode === 'circuit' ? crossedCycle : !sameExercise
-  const restSec = isTransition ? Math.max(cur.restSec, s.transitionRestSec) : cur.restSec
+  /**
+   * 顺序模式下，热身段内部（热身→热身）和拉伸段内部（拉伸→拉伸）的切换写死 15 秒；
+   * 跨段切换（最后一个热身→训练、最后一个训练→拉伸）仍按过渡休息规则来。
+   * 轮转模式每圈都会打散，不套用这条。
+   */
+  const nextEx = s.exercises[next.ex]
+  const intraSegment =
+    s.mode !== 'circuit' &&
+    !sameExercise &&
+    nextEx?.tag === cur.tag &&
+    (cur.tag === '热身' || cur.tag === '拉伸')
+  const restSec = intraSegment
+    ? INTRA_SEGMENT_GAP_SEC
+    : isTransition
+      ? Math.max(cur.restSec, s.transitionRestSec)
+      : cur.restSec
   s.leadInEndAt = null
   s.leadInGoAt = null
   s.timingEndAt = null
