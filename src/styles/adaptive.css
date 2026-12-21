@@ -159,6 +159,9 @@ html {
   .progressbar {
     margin-bottom: 12px;
   }
+  .progress-block {
+    margin-bottom: 12px;
+  }
   .leadin .caption {
     letter-spacing: 0.2em;
   }

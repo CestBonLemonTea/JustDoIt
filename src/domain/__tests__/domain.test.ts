@@ -32,6 +32,7 @@ import {
   skipSet,
   switchSide,
   switchSubstitute,
+  tagProgress,
   skippedSets,
   tick,
   timingRemainingMs,
@@ -1771,5 +1772,59 @@ describe('热身段 / 拉伸段内部切换固定休息 15 秒', () => {
     expect(st.phase).toBe('REST')
     expect(st.restTotalMs).toBe(40_000)
     expect(st.setIndex).toBe(1)
+  })
+})
+
+/* ------------------------------ 分段进度（v1.15.13） ------------------------------ */
+
+describe('tagProgress：按热身 / 训练 / 拉伸分段汇总组进度', () => {
+  const OPTS = {
+    weekKey: '2026-12-21',
+    transitionRestSec: 60,
+    vibrateOnTimeUp: false,
+    soundOn: false,
+    startedAt: 0,
+  }
+  const ex = (id: string, tag: '热身' | '训练' | '拉伸', sets: number) => ({
+    exerciseId: id,
+    name: id,
+    tag,
+    metric: 'reps' as const,
+    value: 10,
+    unitLabel: '次',
+    sets,
+    restSec: 0,
+    leadInSec: 0,
+    perSide: false,
+    rawScheme: `10次×${sets}组`,
+    cues: '',
+    substitutes: [],
+  })
+  const snap = (list: ReturnType<typeof ex>[]): SessionSnapshot => ({
+    planId: 'p',
+    planName: '分段',
+    dayTitle: '分段',
+    weekday: 1,
+    mode: 'sequence',
+    exercises: list,
+  })
+
+  it('只返回实际出现的标签，按热身→训练→拉伸顺序', () => {
+    const s = createTrainState(snap([ex('w1', '热身', 1), ex('t1', '训练', 2), ex('s1', '拉伸', 1)]), OPTS)
+    expect(tagProgress(s).map((x) => x.tag)).toEqual(['热身', '训练', '拉伸'])
+    expect(tagProgress(s).map((x) => x.total)).toEqual([1, 2, 1])
+  })
+
+  it('done / skipped 分别统计，跳过不计入 done', () => {
+    let st = createTrainState(snap([ex('t1', '训练', 2), ex('t2', '训练', 1)]), OPTS)
+    st = completeSet(begin(st, 0), 1000) // 第 1 组完成
+    st = skipRest(st, 2000)
+    st = skipSet(st, 3000) // 第 2 组跳过
+    st = skipRest(st, 4000)
+    st = completeSet(begin(st, 5000), 6000) // t2 完成
+    const p = tagProgress(st)[0]
+    expect(p.total).toBe(3)
+    expect(p.done).toBe(2)
+    expect(p.skipped).toBe(1)
   })
 })

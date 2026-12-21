@@ -259,6 +259,32 @@ export function skippedSets(s: TrainState): number {
   return s.exercises.reduce((n, e) => n + e.setStatus.filter((x) => x === 'skipped').length, 0)
 }
 
+export interface TagProgress {
+  tag: Tag
+  total: number
+  done: number
+  skipped: number
+}
+
+/**
+ * 按标签（热身 / 训练 / 拉伸）汇总组进度，只返回本次训练里实际出现的标签。
+ *
+ * 训练页顶部要分段展示，不能把热身、训练、拉伸混成一个分母 ——
+ * 3 分钟的热身和一组力竭深蹲权重一样，数字涨得莫名其妙。
+ */
+export function tagProgress(s: TrainState): TagProgress[] {
+  const order: Tag[] = ['热身', '训练', '拉伸']
+  const map = new Map<Tag, TagProgress>()
+  for (const e of s.exercises) {
+    const p = map.get(e.tag) ?? { tag: e.tag, total: 0, done: 0, skipped: 0 }
+    p.total += e.setStatus.length
+    p.done += e.setStatus.filter((x) => x === 'done').length
+    p.skipped += e.setStatus.filter((x) => x === 'skipped').length
+    map.set(e.tag, p)
+  }
+  return order.filter((t) => map.has(t)).map((t) => map.get(t)!)
+}
+
 /** 轮转模式下的总圈数 = 各动作组数的最大值（组数最多的动作练完，圈就走完了） */
 export function totalCycles(s: TrainState): number {
   return maxSetsOf(s.exercises)

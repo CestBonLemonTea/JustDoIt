@@ -27,6 +27,7 @@ import {
   keepNotifyOnLeave,
   switchSideAndBegin,
   switchSubstitute,
+  tagProgress,
   tick,
   timingRemainingMs,
   toRecords,
@@ -135,6 +136,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
 
   const [cuesOpen, setCuesOpen] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [listOpen, setListOpen] = useState(false)
   const [exitConfirm, setExitConfirm] = useState(false)
   const [skipExConfirm, setSkipExConfirm] = useState(false)
   const [restPicker, setRestPicker] = useState(false)
@@ -176,6 +178,10 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
         setSheetOpen(false)
         return true
       }
+      if (listOpen) {
+        setListOpen(false)
+        return true
+      }
       if (skipExConfirm) {
         setSkipExConfirm(false)
         return true
@@ -188,7 +194,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
       setExitConfirm(true)
       return true
     })
-  }, [sheetOpen, skipExConfirm, exitConfirm])
+  }, [sheetOpen, listOpen, skipExConfirm, exitConfirm])
 
   /* 屏幕常亮：设置里开启才生效，离开训练页立即释放 */
   useEffect(() => {
@@ -463,8 +469,13 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   const total = totalSets(state)
   const done = doneSets(state)
   const skipped = skippedSets(state)
-  const processed = done + skipped
+  /** 完成率只认 done，跳过不计入完成；跳过的组在进度条里单独标灰 */
   const percent = total ? Math.round((done / total) * 100) : 0
+  const segments = tagProgress(state)
+  const solo = state.exercises.length <= 1
+  const circuit = state.mode === 'circuit'
+  /** 分段进度条只在顺序多动作时展示；单练、轮转退化成整条 */
+  const showSegments = !solo && !circuit && segments.length > 1
 
   const doneInEx = ex ? ex.setStatus.filter((s) => s === 'done').length : 0
   const skipInEx = ex ? ex.setStatus.filter((s) => s === 'skipped').length : 0
@@ -627,7 +638,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // 浮层打开时全部交给浮层：Esc 由 Modal 自己关，别在这里又弹一个退出确认
-      if (sheetOpen || exitConfirm || skipExConfirm || restPicker) return
+      if (sheetOpen || listOpen || exitConfirm || skipExConfirm || restPicker) return
       const el = document.activeElement as HTMLElement | null
       if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable)) return
 
@@ -659,7 +670,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [sheetOpen, exitConfirm, skipExConfirm, restPicker, onBegin, onComplete])
+  }, [sheetOpen, listOpen, exitConfirm, skipExConfirm, restPicker, onBegin, onComplete])
 
   /* 浮层统一挂在最外层：阶段切换（比如休息到点）时弹窗不会被卸载 */
   const overlays = (
@@ -696,6 +707,59 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
               )}
               <button className="btn secondary" style={{ marginTop: 8 }} onClick={() => setSheetOpen(false)}>
                 取消
+              </button>
+            </div>
+          </div>
+        </Overlay>
+      )}
+
+      {listOpen && (
+        <Overlay>
+          <div className="sheet-mask" onClick={() => setListOpen(false)}>
+            <div className="sheet plan-sheet" onClick={(e) => e.stopPropagation()}>
+              <h3>今日动作清单</h3>
+              <div className="desc">
+                已完成 {done} / {total} 组{skipped > 0 ? `（跳过 ${skipped} 组）` : ''} · {percent}%
+              </div>
+              <div className="plan-list">
+                {state.exercises.map((e, i) => {
+                  const doneN = e.setStatus.filter((x) => x === 'done').length
+                  const skipN = e.setStatus.filter((x) => x === 'skipped').length
+                  const current = i === state.exIndex
+                  const allSkipped = e.setStatus.length > 0 && skipN === e.setStatus.length
+                  return (
+                    <div
+                      key={e.exerciseId}
+                      className={`plan-row ${current ? 'current' : ''} ${allSkipped ? 'skipped-row' : ''}`}
+                    >
+                      <span className="plan-idx">{i + 1}</span>
+                      <div className="plan-info">
+                        <div className="plan-name-line">
+                          <span className="plan-name">{e.name}</span>
+                          {e.perSide && <span className="plan-side">每侧</span>}
+                          {current && <span className="plan-now">当前</span>}
+                        </div>
+                        <div className="plan-meta">
+                          <span className="plan-tag" style={{ color: TAG_META[e.tag].color, background: TAG_META[e.tag].bg }}>
+                            {e.tag}
+                          </span>
+                          {e.usedSubstitute && <span className="plan-sub">已替换</span>}
+                        </div>
+                      </div>
+                      <div className="plan-dots">
+                        {e.setStatus.map((st, j) => (
+                          <span key={j} className={`set-dot ${st}`} />
+                        ))}
+                        <span className="plan-count">
+                          {doneN}/{e.sets}
+                        </span>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+              <button className="btn secondary" style={{ marginTop: 4 }} onClick={() => setListOpen(false)}>
+                关闭
               </button>
             </div>
           </div>
@@ -825,6 +889,33 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     )
   }
 
+  const headTitle = solo
+    ? `第 ${state.setIndex + 1} / ${ex?.sets ?? 1} 组`
+    : circuit
+      ? `轮转 · 第 ${currentCycle(state)} / ${totalCycles(state)} 圈`
+      : `${ex?.tag ?? ''} · 第 ${state.exIndex + 1}/${state.exercises.length} 个动作`
+  const headSub = `已完成 ${done} / ${total} 组${skipped > 0 ? `（跳过 ${skipped} 组）` : ''} · ${percent}%`
+
+  /** 一条进度段：已完成主色/亮色填充，跳过的单独标灰，剩余留底 */
+  const segBar = (segs: Array<{ key: string; total: number; done: number; skipped: number; current: boolean }>) => (
+    <div className="segbar">
+      {segs.map((seg) => {
+        const donePct = seg.total ? (seg.done / seg.total) * 100 : 0
+        const skipPct = seg.total ? (seg.skipped / seg.total) * 100 : 0
+        return (
+          <span
+            key={seg.key}
+            className={`seg ${seg.current ? 'current' : ''}`}
+            style={{ flexGrow: Math.max(1, seg.total), flexBasis: 0 }}
+          >
+            <i className="seg-done" style={{ width: `${donePct}%` }} />
+            {seg.skipped > 0 && <i className="seg-skip" style={{ left: `${donePct}%`, width: `${skipPct}%` }} />}
+          </span>
+        )
+      })}
+    </div>
+  )
+
   const header =
     state.phase !== 'SET_LEADIN' && state.phase !== 'SET_TIMEUP' ? (
       <>
@@ -832,16 +923,43 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
           <button className="icon-btn" onClick={() => setSheetOpen(true)} aria-label="替换动作">
             ⇄
           </button>
-          <div className="count">
-            {processed} / {total} 组
-          </div>
+          <button className="head-main" onClick={() => setListOpen(true)} aria-label="查看今日动作清单">
+            <div className="head-title">
+              {headTitle}
+              <span className="head-caret">▾</span>
+            </div>
+            <div className="head-sub">{headSub}</div>
+          </button>
           <button className="icon-btn" onClick={requestExit} aria-label="退出">
             ←
           </button>
         </div>
-        <div className="progressbar">
-          <i style={{ width: `${total ? (processed / total) * 100 : 0}%` }} />
-        </div>
+        <button className="progress-block" onClick={() => setListOpen(true)} aria-label="查看今日动作清单">
+          {showSegments
+            ? segBar(
+                segments.map((seg) => ({
+                  key: seg.tag,
+                  total: seg.total,
+                  done: seg.done,
+                  skipped: seg.skipped,
+                  current: seg.tag === ex?.tag,
+                })),
+              )
+            : segBar([{ key: 'all', total, done, skipped, current: true }])}
+          {showSegments && (
+            <div className="seg-labels">
+              {segments.map((seg) => (
+                <span
+                  key={seg.tag}
+                  className={seg.tag === ex?.tag ? 'current' : ''}
+                  style={{ flexGrow: Math.max(1, seg.total), flexBasis: 0 }}
+                >
+                  {seg.tag} {seg.done}/{seg.total}
+                </span>
+              ))}
+            </div>
+          )}
+        </button>
       </>
     ) : null
 

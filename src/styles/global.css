@@ -570,6 +570,102 @@ select:focus {
   transition: width 0.3s ease;
 }
 
+/* 训练页顶部：当前动作 + 分段进度条 + 今日清单入口 */
+.train-head .head-main {
+  flex: 1;
+  min-width: 0;
+  padding: 0 4px;
+  background: none;
+  border: none;
+  color: inherit;
+  text-align: center;
+}
+.head-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.head-caret {
+  margin-left: 4px;
+  font-size: 10px;
+  color: var(--muted-2);
+}
+.head-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.progress-block {
+  display: block;
+  width: 100%;
+  padding: 0;
+  margin: 0 0 22px;
+  background: none;
+  border: none;
+  color: inherit;
+  text-align: left;
+}
+.segbar {
+  display: flex;
+  gap: 4px;
+  height: 6px;
+}
+.segbar .seg {
+  position: relative;
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+.segbar .seg.current {
+  background: var(--accent-soft);
+}
+.segbar .seg-done {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.5);
+  transition: width 0.3s ease;
+}
+.segbar .seg.current .seg-done {
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+}
+.segbar .seg-skip {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  background: rgba(255, 255, 255, 0.26);
+}
+.seg-labels {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+}
+.seg-labels span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.seg-labels span.current {
+  color: var(--text);
+  font-weight: 600;
+}
+
 .train-body {
   flex: 1;
   display: flex;
@@ -1364,6 +1460,131 @@ select:focus {
 .sheet-item.active {
   border: 1px solid var(--accent-border, rgba(255, 106, 43, 0.5));
   background: var(--accent-soft);
+}
+
+/* 今日动作清单 */
+.sheet.plan-sheet {
+  max-height: 78vh;
+  overflow-y: auto;
+}
+.plan-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 12px;
+}
+.plan-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid transparent;
+}
+.plan-row.current {
+  background: var(--accent-soft);
+  border-color: var(--accent-border, rgba(255, 106, 43, 0.5));
+}
+.plan-row.skipped-row {
+  opacity: 0.5;
+}
+.plan-idx {
+  width: 16px;
+  flex: none;
+  font-size: 11px;
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+}
+.plan-info {
+  flex: 1;
+  min-width: 0;
+}
+.plan-name-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.plan-name {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.plan-now {
+  flex: none;
+  font-size: 10px;
+  line-height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  color: var(--accent);
+  border: 1px solid var(--accent-border, rgba(255, 106, 43, 0.5));
+}
+.plan-side {
+  flex: none;
+  font-size: 10px;
+  line-height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+.plan-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+}
+.plan-tag {
+  font-size: 10px;
+  line-height: 16px;
+  padding: 0 5px;
+  border-radius: 5px;
+}
+.plan-sub {
+  font-size: 10px;
+  color: var(--muted-2);
+}
+.plan-dots {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.set-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+}
+.set-dot.done {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.set-dot.skipped {
+  position: relative;
+  background: var(--muted-2);
+  border-color: var(--muted-2);
+}
+.set-dot.skipped::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7px;
+  height: 1px;
+  background: var(--surface-2);
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+.plan-count {
+  margin-left: 4px;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ------------------------------- 动画 ------------------------------- */
