@@ -164,6 +164,8 @@ export interface Settings {
   voiceControlOn: boolean
   /** 按键控制：训练中音量上 = 下一组，音量下 = 换边，默认关（无需权限） */
   keyControlOn: boolean
+  /** 误触保护：训练中点「跳过本组」「换边」先弹二次确认，默认关（「跳过动作」本来就有确认） */
+  confirmSkipSwapOn: boolean
   /** 个性化外观 */
   personalization: Personalization
 }
@@ -235,6 +237,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keepAwakeOnTrain: false,
   voiceControlOn: false,
   keyControlOn: false,
+  confirmSkipSwapOn: false,
   personalization: DEFAULT_PERSONALIZATION,
 }
 

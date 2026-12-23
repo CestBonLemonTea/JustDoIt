@@ -472,7 +472,7 @@ export function SettingsPage({
           <div>
             <div className="label">语音控制（离线）</div>
             <div className="desc">
-              训练中说「换边」「下一组」即可推进，不用腾手点按钮；离线识别、不联网，播报时会自动暂停监听，需麦克风权限
+              训练中说按钮上的字就能操作：「开始」「下一组 / 完成」「换边」「跳过休息」「暂停 / 继续」；离线识别、不联网，播报时自动暂停监听，需麦克风权限
             </div>
           </div>
           <Toggle
@@ -496,7 +496,7 @@ export function SettingsPage({
                 return
               }
               await updateSettings({ voiceControlOn: true })
-              showToast('语音控制已开启，训练中说「换边」「下一组」试试')
+              showToast('语音控制已开启，训练中说「开始」「换边」「下一组」试试')
             }}
           />
         </div>
@@ -505,7 +505,7 @@ export function SettingsPage({
           <div>
             <div className="label">音量键 / 耳机键控制</div>
             <div className="desc">
-              训练中音量上 = 下一组，音量下 = 换边（耳机线控播放键 = 下一组）；只在训练进行时可推进的阶段生效，不需要权限
+              训练中音量上 = 下一组，音量下 = 换边（耳机线控播放键 = 下一组）；只在动作推进阶段生效，休息时照常调音量，不需要权限
             </div>
           </div>
           <Toggle
@@ -517,6 +517,22 @@ export function SettingsPage({
               }
               await updateSettings({ keyControlOn: v })
               if (v) showToast('按键控制已开启：训练中音量上 = 下一组，音量下 = 换边')
+            }}
+          />
+        </div>
+
+        <div className="setting-item">
+          <div>
+            <div className="label">跳过 / 换边二次确认</div>
+            <div className="desc">
+              训练中点「跳过本组」「换边」先弹确认框，避免手滑误触（「跳过动作」本来就会确认；语音和音量键不受影响）
+            </div>
+          </div>
+          <Toggle
+            checked={s.confirmSkipSwapOn}
+            onChange={async (v) => {
+              await updateSettings({ confirmSkipSwapOn: v })
+              if (v) showToast('已开启二次确认：跳过本组、换边前会先问一下')
             }}
           />
         </div>

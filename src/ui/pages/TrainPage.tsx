@@ -2,7 +2,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session, Tag } from '../../domain/types'
 import { TAG_META } from '../../domain/types'
 import { announcementFor } from '../../domain/announce'
-import { matchVoiceCommand, shouldListenForVoice, voiceActionFor } from '../../domain/voice'
+import {
+  matchVoiceCommand,
+  shouldCaptureKeys,
+  shouldListenForVoice,
+  voiceActionFor,
+  type VoiceCommand,
+} from '../../domain/voice'
 import { earliestStart } from '../../domain/session'
 import {
   adjustRest,
@@ -56,6 +62,22 @@ import { pushBackHandler } from '../../platform/backButton'
 import { useNow } from '../useNow'
 
 const DONE_GUARD_MS = 300
+
+/** 语音命令冷却：离线模型可能把一句「开始下一组」拆成两次命中，靠冷却 + 开始后的加长守卫兜住 */
+const VOICE_COOLDOWN_MS = 900
+const KEY_COOLDOWN_MS = 300
+/** 执行「开始」后额外拉长的冷却：挡住同一句里后半截「下一组」把刚开始的组直接完成 */
+const BEGIN_ECHO_GUARD_MS = 800
+
+/** 语音命令对应的提示文案（和界面按钮一致） */
+const VOICE_CMD_LABEL: Record<VoiceCommand, string> = {
+  swap: '换边',
+  next: '下一组',
+  begin: '开始',
+  'skip-rest': '跳过休息',
+  pause: '暂停',
+  resume: '继续',
+}
 
 /* --------------------------- 只订阅时间的叶子组件 --------------------------- */
 
@@ -141,6 +163,8 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   const [listOpen, setListOpen] = useState(false)
   const [exitConfirm, setExitConfirm] = useState(false)
   const [skipExConfirm, setSkipExConfirm] = useState(false)
+  /** 误触保护：开了设置里的二次确认后，「跳过本组」「换边」先弹确认 */
+  const [riskyConfirm, setRiskyConfirm] = useState<'skip-set' | 'switch-side' | null>(null)
   const [restPicker, setRestPicker] = useState(false)
   const [customMin, setCustomMin] = useState('25')
   const lastDoneAt = useRef(0)
@@ -192,6 +216,10 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
         setSkipExConfirm(false)
         return true
       }
+      if (riskyConfirm) {
+        setRiskyConfirm(null)
+        return true
+      }
       if (exitConfirm) {
         setExitConfirm(false)
         return true
@@ -200,7 +228,12 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
       setExitConfirm(true)
       return true
     })
-  }, [sheetOpen, listOpen, skipExConfirm, exitConfirm])
+  }, [sheetOpen, listOpen, skipExConfirm, riskyConfirm, exitConfirm])
+
+  /* 阶段一变（比如计时到点），之前弹的「跳过 / 换边」确认就作废，避免对着新阶段点确认 */
+  useEffect(() => {
+    setRiskyConfirm(null)
+  }, [state.phase])
 
   /* 屏幕常亮：设置里开启才生效，离开训练页立即释放 */
   useEffect(() => {
@@ -418,10 +451,11 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   useEffect(() => () => void stopTts(), [])
 
   /**
-   * 免手控制（v1.16.1）：离线语音（说「换边」「下一组」）+ 音量键 / 耳机键保底。
+   * 免手控制（v1.16.2）：离线语音（按钮文案：开始 / 下一组 / 完成 / 换边 / 跳过休息 / 暂停 / 继续）
+   * + 音量键 / 耳机键保底。
    *
-   * - 语音只在「可推进」阶段监听，且播报期间暂停：否则「时间到，换边」会被自己听见。
-   * - 按键只在「可推进」阶段捕获音量键，休息/结束等阶段音量键照常调音量；
+   * - 语音在可推进阶段与休息阶段监听，播报期间暂停：否则「时间到，换边」会被自己听见。
+   * - 按键只在动作推进阶段捕获音量键，休息时音量键照常调音量；
    *   语音和按键都走同一个 onText → matchVoiceCommand → 阶段门控。
    * - 任何一步失败（没权限 / 模型不可用）都安静退回手动按钮，不阻塞训练。
    */
@@ -438,17 +472,17 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     const sync = () => {
       if (disposed) return
       const visible = document.visibilityState === 'visible'
-      const advanceable = shouldListenForVoice(stateRef.current.phase)
+      const phase = stateRef.current.phase
 
-      // 按键：可推进阶段就捕获（播报时也照常可用，手按一下比等播报说完快）
-      const wantKey = keyOn && visible && advanceable
+      // 按键：只在动作推进阶段捕获（播报时也照常可用，手按一下比等播报说完快）；休息时音量键还给系统
+      const wantKey = keyOn && visible && shouldCaptureKeys(phase)
       if (wantKey !== keyCaptured) {
         keyCaptured = wantKey
         void setKeyCapture(wantKey)
       }
 
-      // 语音：播报期间必须暂停，避免自己触发自己
-      const wantVoice = voiceOn && visible && advanceable && !isTtsSpeaking()
+      // 语音：休息阶段也听（「跳过休息」）；播报期间必须暂停，避免自己触发自己
+      const wantVoice = voiceOn && visible && shouldListenForVoice(phase) && !isTtsSpeaking()
       if (wantVoice && !listening) {
         listening = true
         void startVoiceListening().then((ok) => {
@@ -466,18 +500,32 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
       if (!cmd) return
       const s = stateRef.current
       const e = s.exercises[s.exIndex]
-      const action = voiceActionFor(cmd, s.phase, { perSide: !!e?.perSide, side: s.side })
+      const action = voiceActionFor(cmd, s.phase, {
+        perSide: !!e?.perSide,
+        side: s.side,
+        paused: isTimingPaused(s),
+      })
       if (!action) return
       const now = Date.now()
       // 语音误识别可能连发；按键是手按的，间隔短一点
-      if (now - lastVoiceAt.current < (kind === 'key' ? 300 : 1200)) return
+      if (now - lastVoiceAt.current < (kind === 'key' ? KEY_COOLDOWN_MS : VOICE_COOLDOWN_MS)) return
       lastVoiceAt.current = now
       haptics.tap(30)
-      showToast(cmd === 'swap' ? '已识别：换边' : '已识别：下一组')
+      // 「完成」和「下一组」是同一个动作，提示按用户实际说的词显示
+      const label = cmd === 'next' && /完成/.test(text) ? '完成' : VOICE_CMD_LABEL[cmd]
+      showToast(`已识别：${label}`)
       if (action === 'switch-side') setState((cur) => switchSideAndBegin(cur, Date.now()))
       else if (action === 'complete') setState((cur) => completeSet(cur, Date.now()))
-      else if (action === 'begin') setState((cur) => begin(cur, Date.now()))
-      else if (action === 'close-alarm') setState((cur) => closeAlarm(cur, Date.now()))
+      else if (action === 'begin') {
+        // 「开始下一组」会被离线模型拆成「开始」+「下一组」两次命中，刚开局先别让后半句把本组完成
+        lastVoiceAt.current = now + BEGIN_ECHO_GUARD_MS
+        setState((cur) => begin(cur, Date.now()))
+      } else if (action === 'close-alarm') setState((cur) => closeAlarm(cur, Date.now()))
+      else if (action === 'skip-rest') {
+        haptics.stop()
+        setState((cur) => skipRest(cur, Date.now()))
+      } else if (action === 'pause') setState((cur) => pauseTiming(cur, Date.now()))
+      else if (action === 'resume') setState((cur) => resumeTiming(cur, Date.now()))
     }
 
     const onVis = () => sync()
@@ -585,6 +633,18 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   /** 分段进度条只在顺序多动作时展示；单练、轮转退化成整条 */
   const showSegments = !solo && !circuit && segments.length > 1
 
+  /**
+   * 点进度条展开的清单只看「当前分段」（v1.16.2）：
+   * 热身期间只列热身动作，训练/拉伸同理；轮转和单动作没有分段概念，仍列全部。
+   */
+  const listTag = showSegments ? (ex?.tag ?? null) : null
+  const listRows = state.exercises.map((e, i) => ({ e, i })).filter(({ e }) => !listTag || e.tag === listTag)
+  const listSeg = listTag ? segments.find((s) => s.tag === listTag) : null
+  const listTotal = listSeg ? listSeg.total : total
+  const listDone = listSeg ? listSeg.done : done
+  const listSkipped = listSeg ? listSeg.skipped : skipped
+  const listPercent = listTotal ? Math.round((listDone / listTotal) * 100) : 0
+
   const doneInEx = ex ? ex.setStatus.filter((s) => s === 'done').length : 0
   const skipInEx = ex ? ex.setStatus.filter((s) => s === 'skipped').length : 0
 
@@ -663,6 +723,31 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     haptics.tap(25)
     setState((s) => (isTimingPaused(s) ? resumeTiming(s, Date.now()) : pauseTiming(s, Date.now())))
   }, [])
+
+  const doSwitchSide = useCallback(() => {
+    const t = Date.now()
+    setState((s) => switchSideAndBegin(s, t))
+  }, [])
+
+  /**
+   * 跳过本组 / 换边：设置里开了「二次确认」就先弹窗，避免训练中手滑误触。
+   * 语音和音量键不走这里（那是明确指令，再要确认就失去免手意义了）。
+   */
+  const requestSkipSet = () => {
+    if (settingsRef.current.confirmSkipSwapOn) {
+      setRiskyConfirm('skip-set')
+      return
+    }
+    onSkipSet()
+  }
+
+  const requestSwitchSide = () => {
+    if (settingsRef.current.confirmSkipSwapOn) {
+      setRiskyConfirm('switch-side')
+      return
+    }
+    doSwitchSide()
+  }
 
   const onSwitchSub = (label: string | null) => {
     const res = switchSubstitute(state, label, Date.now())
@@ -746,7 +831,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // 浮层打开时全部交给浮层：Esc 由 Modal 自己关，别在这里又弹一个退出确认
-      if (sheetOpen || listOpen || exitConfirm || skipExConfirm || restPicker) return
+      if (sheetOpen || listOpen || exitConfirm || skipExConfirm || riskyConfirm || restPicker) return
       const el = document.activeElement as HTMLElement | null
       if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable)) return
 
@@ -778,7 +863,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [sheetOpen, listOpen, exitConfirm, skipExConfirm, restPicker, onBegin, onComplete])
+  }, [sheetOpen, listOpen, exitConfirm, skipExConfirm, riskyConfirm, restPicker, onBegin, onComplete])
 
   /* 浮层统一挂在最外层：阶段切换（比如休息到点）时弹窗不会被卸载 */
   const overlays = (
@@ -825,12 +910,12 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
         <Overlay>
           <div className="sheet-mask" onClick={() => setListOpen(false)}>
             <div className="sheet plan-sheet" onClick={(e) => e.stopPropagation()}>
-              <h3>今日动作清单</h3>
+              <h3>{listTag ? `${listTag}动作清单` : '今日动作清单'}</h3>
               <div className="desc">
-                已完成 {done} / {total} 组{skipped > 0 ? `（跳过 ${skipped} 组）` : ''} · {percent}%
+                已完成 {listDone} / {listTotal} 组{listSkipped > 0 ? `（跳过 ${listSkipped} 组）` : ''} · {listPercent}%
               </div>
               <div className="plan-list">
-                {state.exercises.map((e, i) => {
+                {listRows.map(({ e, i }, idx) => {
                   const doneN = e.setStatus.filter((x) => x === 'done').length
                   const skipN = e.setStatus.filter((x) => x === 'skipped').length
                   const current = i === state.exIndex
@@ -840,7 +925,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
                       key={e.exerciseId}
                       className={`plan-row ${current ? 'current' : ''} ${allSkipped ? 'skipped-row' : ''}`}
                     >
-                      <span className="plan-idx">{i + 1}</span>
+                      <span className="plan-idx">{idx + 1}</span>
                       <div className="plan-info">
                         <div className="plan-name-line">
                           <span className="plan-name">{e.name}</span>
@@ -952,6 +1037,52 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
           </button>
         </div>
       </Modal>
+
+      <Modal
+        open={riskyConfirm === 'skip-set' && !!ex}
+        title="跳过本组？"
+        onClose={() => setRiskyConfirm(null)}
+      >
+        <div className="body">
+          第 {state.setIndex + 1} / {ex?.sets ?? 0} 组将标记为跳过，不计入完成率。
+        </div>
+        <div className="modal-actions">
+          <button className="btn secondary" onClick={() => setRiskyConfirm(null)}>
+            取消
+          </button>
+          <button
+            className="btn danger"
+            onClick={() => {
+              setRiskyConfirm(null)
+              onSkipSet()
+            }}
+          >
+            确认跳过
+          </button>
+        </div>
+      </Modal>
+
+      <Modal
+        open={riskyConfirm === 'switch-side' && !!ex}
+        title="换到右侧？"
+        onClose={() => setRiskyConfirm(null)}
+      >
+        <div className="body">左侧已完成的记录保留，右侧会立即开始计时。</div>
+        <div className="modal-actions">
+          <button className="btn secondary" onClick={() => setRiskyConfirm(null)}>
+            取消
+          </button>
+          <button
+            className="btn primary"
+            onClick={() => {
+              setRiskyConfirm(null)
+              doSwitchSide()
+            }}
+          >
+            确认换边
+          </button>
+        </div>
+      </Modal>
     </>
   )
 
@@ -1031,7 +1162,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
           <button className="icon-btn" onClick={() => setSheetOpen(true)} aria-label="替换动作">
             ⇄
           </button>
-          <button className="head-main" onClick={() => setListOpen(true)} aria-label="查看今日动作清单">
+          <button className="head-main" onClick={() => setListOpen(true)} aria-label="查看当前分段动作清单">
             <div className="head-title">
               {headTitle}
               <span className="head-caret">▾</span>
@@ -1042,7 +1173,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
             ←
           </button>
         </div>
-        <button className="progress-block" onClick={() => setListOpen(true)} aria-label="查看今日动作清单">
+        <button className="progress-block" onClick={() => setListOpen(true)} aria-label="查看当前分段动作清单">
           {showSegments
             ? segBar(
                 segments.map((seg) => ({
@@ -1300,17 +1431,11 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
       )}
       <div className="btn-row">
         {canSwitchSide && (
-          <button
-            className="btn secondary"
-            onClick={() => {
-              const t = Date.now()
-              setState((s) => switchSideAndBegin(s, t))
-            }}
-          >
+          <button className="btn secondary" onClick={requestSwitchSide}>
             换边
           </button>
         )}
-        <button className="btn ghost" onClick={onSkipSet}>
+        <button className="btn ghost" onClick={requestSkipSet}>
           跳过本组
         </button>
         <button className="btn ghost" onClick={() => setSkipExConfirm(true)}>

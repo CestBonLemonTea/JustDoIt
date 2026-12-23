@@ -127,6 +127,16 @@ ok((await page.locator('.segbar .seg').count()) === 3, '进度条分成 3 段')
 ok(labels.join('|') === '热身 0/1|训练 0/3|拉伸 0/1', '分段标签正确')
 ok((await page.locator('.segbar .seg').first().getAttribute('class'))?.includes('current'), '当前段（热身）高亮')
 
+// 热身期间点进度条：只展示热身部分
+await page.locator('.progress-block').click()
+await page.waitForTimeout(400)
+ok((await page.locator('.plan-sheet h3').innerText()) === '热身动作清单', '热身期间清单标题为「热身动作清单」')
+ok((await page.locator('.plan-row').count()) === 1, '热身期间只列 1 个热身动作')
+let listText = await page.locator('.plan-list').innerText()
+ok(/开合跳/.test(listText) && !/深蹲|俯卧撑|站姿拉伸/.test(listText), '热身清单不展示训练 / 拉伸动作')
+ok(/已完成 0 \/ 1 组 · 0%/.test(await page.locator('.plan-sheet .desc').innerText()), '热身清单统计只看热身段')
+await clickBtn('btn secondary', /关闭/)
+
 await clickBtn('btn primary', /开\s*始/) // 开始热身
 await clickBtn('btn success', /完\s*成/) // 完成热身
 await page.waitForTimeout(300)
@@ -152,21 +162,26 @@ ok(!!skipWidth && skipWidth !== '0%', '跳过的组在进度条里单独标灰')
 
 await page.screenshot({ path: `${SHOTS}/progress-header.png` })
 
-/* ----------------------------- 2. 今日动作清单 ----------------------------- */
+/* ----------------------------- 2. 动作清单（只看当前分段） ----------------------------- */
 await page.locator('.progress-block').click()
 await page.waitForTimeout(500)
+const sheetTitle = await page.locator('.plan-sheet h3').innerText()
 const desc = await page.locator('.plan-sheet .desc').innerText()
 const rows = await page.locator('.plan-row').count()
 const curName = await page.locator('.plan-row.current .plan-name').innerText()
 const rowTexts = await page.locator('.plan-row').allInnerTexts()
+listText = await page.locator('.plan-list').innerText()
 const skippedDots = await page.locator('.plan-row .set-dot.skipped').count()
 const doneDots = await page.locator('.plan-row .set-dot.done').count()
-log(`  sheet desc: ${desc} | rows: ${rows} | current: ${curName}`)
-ok(rows === 4, '清单列出全部 4 个动作')
-ok(/已完成 1 \/ 5 组（跳过 1 组） · 20%/.test(desc), '清单顶部统计口径一致')
+log(`  sheet title: ${sheetTitle} | desc: ${desc} | rows: ${rows} | current: ${curName}`)
+ok(sheetTitle === '训练动作清单', '训练期间清单标题为「训练动作清单」')
+ok(rows === 2, '训练期间只列 2 个训练动作')
+ok(/深蹲/.test(listText) && /俯卧撑/.test(listText), '清单包含训练段动作')
+ok(!/开合跳|站姿拉伸/.test(listText), '训练清单不展示热身 / 拉伸动作')
+ok(/已完成 0 \/ 3 组（跳过 1 组） · 0%/.test(desc), '清单顶部统计只看训练段且口径一致')
 ok(curName === '深蹲', '当前动作高亮（深蹲）')
-ok(/当前/.test(rowTexts[1]), '当前行动作带「当前」标记')
-ok(doneDots === 1, '已完成的组显示实心圆点')
+ok(/当前/.test(rowTexts[0]), '当前行动作带「当前」标记')
+ok(doneDots === 0, '训练段尚无完成组，不显示实心圆点')
 ok(skippedDots === 1, '跳过的组显示灰色圆点')
 await page.screenshot({ path: `${SHOTS}/progress-list.png` })
 

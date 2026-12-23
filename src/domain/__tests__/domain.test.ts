@@ -12,7 +12,7 @@ import {
 } from '../scheme'
 import { forceGifLoop } from '../../platform/gifLoop'
 import { announcementFor, speechCues } from '../announce'
-import { matchVoiceCommand, shouldListenForVoice, voiceActionFor } from '../voice'
+import { matchVoiceCommand, shouldCaptureKeys, shouldListenForVoice, voiceActionFor } from '../voice'
 import { isNewer } from '../../platform/update'
 import { weekKeyOf, trainingWeekdayOf, nextResetAt, trainingDayKey } from '../week'
 import { dayStatus } from '../types'
@@ -1849,6 +1849,18 @@ describe('语音控制：关键词匹配与阶段门控', () => {
     expect(matchVoiceCommand('换边完成')).toBe('swap')
   })
 
+  it('按钮文案「开始 / 跳过休息 / 暂停 / 继续」都能识别', () => {
+    expect(matchVoiceCommand('开始')).toBe('begin')
+    expect(matchVoiceCommand('开始吧')).toBe('begin')
+    expect(matchVoiceCommand('开始正式训练')).toBe('skip-rest')
+    expect(matchVoiceCommand('跳过休息')).toBe('skip-rest')
+    expect(matchVoiceCommand('跳过休息吧')).toBe('skip-rest')
+    expect(matchVoiceCommand('继续拉伸')).toBe('skip-rest')
+    expect(matchVoiceCommand('暂停')).toBe('pause')
+    expect(matchVoiceCommand('先暂停一下')).toBe('pause')
+    expect(matchVoiceCommand('继续')).toBe('resume')
+  })
+
   it('无关的话不误触发', () => {
     expect(matchVoiceCommand('')).toBeNull()
     expect(matchVoiceCommand('下')).toBeNull()
@@ -1881,24 +1893,71 @@ describe('语音控制：关键词匹配与阶段门控', () => {
     expect(voiceActionFor('next', 'SESSION_DONE', { perSide: false, side: 0 })).toBeNull()
   })
 
-  it('只在可推进阶段开着麦克风，休息倒计时/准备倒计时不监听', () => {
+  it('「开始」：就绪→开始，休息结束页→开始下一组，过渡休息页→跳过过渡，其他阶段不响应', () => {
+    expect(voiceActionFor('begin', 'SET_READY', { perSide: false, side: 0 })).toBe('begin')
+    expect(voiceActionFor('begin', 'REST_ALARM', { perSide: false, side: 0 })).toBe('close-alarm')
+    expect(voiceActionFor('begin', 'TRANSITION_REST', { perSide: false, side: 0 })).toBe('skip-rest')
+    // 普通组间休息按钮写的是「跳过休息」，光说「开始」不响应，避免音乐里误跳休息
+    expect(voiceActionFor('begin', 'REST', { perSide: false, side: 0 })).toBeNull()
+    expect(voiceActionFor('begin', 'SET_ACTIVE', { perSide: false, side: 0 })).toBeNull()
+    expect(voiceActionFor('begin', 'SET_LEADIN', { perSide: false, side: 0 })).toBeNull()
+    expect(voiceActionFor('begin', 'SESSION_DONE', { perSide: false, side: 0 })).toBeNull()
+  })
+
+  it('「跳过休息」：只在休息 / 过渡休息阶段生效', () => {
+    expect(voiceActionFor('skip-rest', 'REST', { perSide: false, side: 0 })).toBe('skip-rest')
+    expect(voiceActionFor('skip-rest', 'TRANSITION_REST', { perSide: false, side: 0 })).toBe('skip-rest')
+    expect(voiceActionFor('skip-rest', 'SET_READY', { perSide: false, side: 0 })).toBeNull()
+    expect(voiceActionFor('skip-rest', 'SET_ACTIVE', { perSide: false, side: 0 })).toBeNull()
+    expect(voiceActionFor('skip-rest', 'REST_ALARM', { perSide: false, side: 0 })).toBeNull()
+  })
+
+  it('「暂停 / 继续」：只在计时动作里按当前暂停状态响应', () => {
+    expect(voiceActionFor('pause', 'SET_TIMING', { perSide: false, side: 0, paused: false })).toBe('pause')
+    expect(voiceActionFor('pause', 'SET_TIMING', { perSide: false, side: 0, paused: true })).toBeNull()
+    expect(voiceActionFor('resume', 'SET_TIMING', { perSide: false, side: 0, paused: true })).toBe('resume')
+    expect(voiceActionFor('resume', 'SET_TIMING', { perSide: false, side: 0, paused: false })).toBeNull()
+    // 非计时阶段不响应
+    expect(voiceActionFor('pause', 'SET_ACTIVE', { perSide: false, side: 0 })).toBeNull()
+    expect(voiceActionFor('pause', 'SET_READY', { perSide: false, side: 0 })).toBeNull()
+    expect(voiceActionFor('resume', 'SET_ACTIVE', { perSide: false, side: 0 })).toBeNull()
+    // 过渡休息页按钮写「继续拉伸」，说「继续」等同跳过过渡
+    expect(voiceActionFor('resume', 'TRANSITION_REST', { perSide: false, side: 0 })).toBe('skip-rest')
+    expect(voiceActionFor('resume', 'REST', { perSide: false, side: 0 })).toBeNull()
+  })
+
+  it('语音在可推进阶段和休息阶段都监听；音量键只在动作推进阶段接管', () => {
     expect(shouldListenForVoice('SET_READY')).toBe(true)
     expect(shouldListenForVoice('SET_ACTIVE')).toBe(true)
     expect(shouldListenForVoice('SET_TIMING')).toBe(true)
     expect(shouldListenForVoice('SET_TIMEUP')).toBe(true)
+    expect(shouldListenForVoice('REST')).toBe(true)
+    expect(shouldListenForVoice('TRANSITION_REST')).toBe(true)
     expect(shouldListenForVoice('REST_ALARM')).toBe(true)
     expect(shouldListenForVoice('SET_LEADIN')).toBe(false)
-    expect(shouldListenForVoice('REST')).toBe(false)
-    expect(shouldListenForVoice('TRANSITION_REST')).toBe(false)
     expect(shouldListenForVoice('SESSION_DONE')).toBe(false)
+
+    expect(shouldCaptureKeys('SET_READY')).toBe(true)
+    expect(shouldCaptureKeys('SET_ACTIVE')).toBe(true)
+    expect(shouldCaptureKeys('SET_TIMING')).toBe(true)
+    expect(shouldCaptureKeys('SET_TIMEUP')).toBe(true)
+    expect(shouldCaptureKeys('REST_ALARM')).toBe(true)
+    // 休息时音量键留给系统调音量
+    expect(shouldCaptureKeys('REST')).toBe(false)
+    expect(shouldCaptureKeys('TRANSITION_REST')).toBe(false)
+    expect(shouldCaptureKeys('SET_LEADIN')).toBe(false)
+    expect(shouldCaptureKeys('SESSION_DONE')).toBe(false)
   })
 
-  it('免手控制两个开关默认关闭，只认布尔 true', () => {
+  it('免手控制与二次确认开关默认关闭，只认布尔 true', () => {
     const def = sanitizeSettings({} as never)
     expect(def.voiceControlOn).toBe(false)
     expect(def.keyControlOn).toBe(false)
+    expect(def.confirmSkipSwapOn).toBe(false)
     expect(sanitizeSettings({ keyControlOn: true } as never).keyControlOn).toBe(true)
     expect(sanitizeSettings({ keyControlOn: 'true' } as never).keyControlOn).toBe(false)
     expect(sanitizeSettings({ voiceControlOn: 1 } as never).voiceControlOn).toBe(false)
+    expect(sanitizeSettings({ confirmSkipSwapOn: true } as never).confirmSkipSwapOn).toBe(true)
+    expect(sanitizeSettings({ confirmSkipSwapOn: 'yes' } as never).confirmSkipSwapOn).toBe(false)
   })
 })
