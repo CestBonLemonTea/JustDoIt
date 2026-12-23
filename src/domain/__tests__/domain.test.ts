@@ -12,6 +12,7 @@ import {
 } from '../scheme'
 import { forceGifLoop } from '../../platform/gifLoop'
 import { announcementFor, speechCues } from '../announce'
+import { matchVoiceCommand, shouldListenForVoice, voiceActionFor } from '../voice'
 import { isNewer } from '../../platform/update'
 import { weekKeyOf, trainingWeekdayOf, nextResetAt, trainingDayKey } from '../week'
 import { dayStatus } from '../types'
@@ -1826,5 +1827,69 @@ describe('tagProgress：按热身 / 训练 / 拉伸分段汇总组进度', () =>
     expect(p.total).toBe(3)
     expect(p.done).toBe(2)
     expect(p.skipped).toBe(1)
+  })
+})
+
+/* ------------------------------ 语音控制（v1.16） ------------------------------ */
+
+describe('语音控制：关键词匹配与阶段门控', () => {
+  it('「换边」的各种说法都能识别', () => {
+    expect(matchVoiceCommand('换边')).toBe('swap')
+    expect(matchVoiceCommand('换一边')).toBe('swap')
+    expect(matchVoiceCommand('换到另一边')).toBe('swap')
+    expect(matchVoiceCommand('换 边')).toBe('swap')
+    expect(matchVoiceCommand('换边！')).toBe('swap')
+  })
+
+  it('「下一组 / 完成」能识别，「换边」优先于「完成」', () => {
+    expect(matchVoiceCommand('下一组')).toBe('next')
+    expect(matchVoiceCommand('开始下一组')).toBe('next')
+    expect(matchVoiceCommand('完成')).toBe('next')
+    expect(matchVoiceCommand('下一个')).toBe('next')
+    expect(matchVoiceCommand('换边完成')).toBe('swap')
+  })
+
+  it('无关的话不误触发', () => {
+    expect(matchVoiceCommand('')).toBeNull()
+    expect(matchVoiceCommand('下')).toBeNull()
+    expect(matchVoiceCommand('下一')).toBeNull()
+    expect(matchVoiceCommand('休息一下')).toBeNull()
+    expect(matchVoiceCommand('今天天气不错')).toBeNull()
+  })
+
+  it('换边只在每侧动作的左侧、且已经开始做之后生效', () => {
+    expect(voiceActionFor('swap', 'SET_ACTIVE', { perSide: true, side: 0 })).toBe('switch-side')
+    expect(voiceActionFor('swap', 'SET_TIMING', { perSide: true, side: 0 })).toBe('switch-side')
+    expect(voiceActionFor('swap', 'SET_TIMEUP', { perSide: true, side: 0 })).toBe('switch-side')
+    // 就绪态还没做左侧，不响应
+    expect(voiceActionFor('swap', 'SET_READY', { perSide: true, side: 0 })).toBeNull()
+    // 已经在右侧 / 不分侧动作，不响应
+    expect(voiceActionFor('swap', 'SET_ACTIVE', { perSide: true, side: 1 })).toBeNull()
+    expect(voiceActionFor('swap', 'SET_ACTIVE', { perSide: false, side: 0 })).toBeNull()
+  })
+
+  it('下一组：就绪→开始，进行中/时间到→完成，休息结束页→开始下一组', () => {
+    expect(voiceActionFor('next', 'SET_READY', { perSide: false, side: 0 })).toBe('begin')
+    expect(voiceActionFor('next', 'SET_ACTIVE', { perSide: false, side: 0 })).toBe('complete')
+    expect(voiceActionFor('next', 'SET_TIMING', { perSide: false, side: 0 })).toBe('complete')
+    expect(voiceActionFor('next', 'SET_TIMEUP', { perSide: false, side: 0 })).toBe('complete')
+    expect(voiceActionFor('next', 'REST_ALARM', { perSide: false, side: 0 })).toBe('close-alarm')
+    // 休息倒计时进行中不响应，避免误跳休息
+    expect(voiceActionFor('next', 'REST', { perSide: false, side: 0 })).toBeNull()
+    expect(voiceActionFor('next', 'TRANSITION_REST', { perSide: false, side: 0 })).toBeNull()
+    expect(voiceActionFor('next', 'SET_LEADIN', { perSide: false, side: 0 })).toBeNull()
+    expect(voiceActionFor('next', 'SESSION_DONE', { perSide: false, side: 0 })).toBeNull()
+  })
+
+  it('只在可推进阶段开着麦克风，休息倒计时/准备倒计时不监听', () => {
+    expect(shouldListenForVoice('SET_READY')).toBe(true)
+    expect(shouldListenForVoice('SET_ACTIVE')).toBe(true)
+    expect(shouldListenForVoice('SET_TIMING')).toBe(true)
+    expect(shouldListenForVoice('SET_TIMEUP')).toBe(true)
+    expect(shouldListenForVoice('REST_ALARM')).toBe(true)
+    expect(shouldListenForVoice('SET_LEADIN')).toBe(false)
+    expect(shouldListenForVoice('REST')).toBe(false)
+    expect(shouldListenForVoice('TRANSITION_REST')).toBe(false)
+    expect(shouldListenForVoice('SESSION_DONE')).toBe(false)
   })
 })

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session, Tag } from '../../domain/types'
 import { TAG_META } from '../../domain/types'
 import { announcementFor } from '../../domain/announce'
+import { matchVoiceCommand, shouldListenForVoice, voiceActionFor } from '../../domain/voice'
 import { earliestStart } from '../../domain/session'
 import {
   adjustRest,
@@ -49,7 +50,8 @@ import {
   postCountdownNow,
   isCountdownPending,
 } from '../../platform/notify'
-import { speakLoud, prewarmLoud, stopTts } from '../../platform/tts'
+import { speakLoud, prewarmLoud, stopTts, isTtsSpeaking, onTtsSpeakingChange } from '../../platform/tts'
+import { subscribeVoice, startVoiceListening, stopVoiceListening } from '../../platform/voiceCommand'
 import { pushBackHandler } from '../../platform/backButton'
 import { useNow } from '../useNow'
 
@@ -153,6 +155,9 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   const prevAnnouncePhase = useRef(state.phase)
   const savedRef = useRef<string>('')
   const gifRetriedRef = useRef(false)
+  /** 语音命令冷却：防止同一条命令连发两次 */
+  const lastVoiceAt = useRef(0)
+  const voiceErrShown = useRef(false)
 
   /**
    * 200ms 心跳：提示音 + 推进状态机。
@@ -410,6 +415,85 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
 
   /* 离开训练页时闭嘴，别让上一页的话飘到别处 */
   useEffect(() => () => void stopTts(), [])
+
+  /**
+   * 语音控制（v1.16）：只开在「可推进」的几个阶段，且播报期间必须闭嘴。
+   *
+   * - 阶段门控在 domain/voice.ts，命令只映射到「换边 / 下一组」两个动作，
+   *   不提供跳过动作、结束训练这类破坏性操作。
+   * - 播报期间暂停监听：否则「时间到，换边」会被自己听见，等于自己触发自己。
+   * - 任何一步失败（没权限 / 没识别引擎）都安静退回手动按钮。
+   */
+  useEffect(() => {
+    if (!settings.voiceControlOn) return
+    let disposed = false
+    let listening = false
+    let unsub: (() => void) | null = null
+    let unsubTts: (() => void) | null = null
+
+    const sync = () => {
+      if (disposed) return
+      const want =
+        document.visibilityState === 'visible' &&
+        shouldListenForVoice(stateRef.current.phase) &&
+        !isTtsSpeaking()
+      if (want && !listening) {
+        listening = true
+        void startVoiceListening().then((ok) => {
+          if (!ok && !disposed) listening = false
+        })
+      } else if (!want && listening) {
+        listening = false
+        void stopVoiceListening()
+      }
+    }
+
+    const onText = (text: string) => {
+      const cmd = matchVoiceCommand(text)
+      if (!cmd) return
+      const s = stateRef.current
+      const e = s.exercises[s.exIndex]
+      const action = voiceActionFor(cmd, s.phase, { perSide: !!e?.perSide, side: s.side })
+      if (!action) return
+      const now = Date.now()
+      if (now - lastVoiceAt.current < 1200) return
+      lastVoiceAt.current = now
+      haptics.tap(30)
+      showToast(cmd === 'swap' ? '已识别：换边' : '已识别：下一组')
+      if (action === 'switch-side') setState((cur) => switchSideAndBegin(cur, Date.now()))
+      else if (action === 'complete') setState((cur) => completeSet(cur, Date.now()))
+      else if (action === 'begin') setState((cur) => begin(cur, Date.now()))
+      else if (action === 'close-alarm') setState((cur) => closeAlarm(cur, Date.now()))
+    }
+
+    const onVis = () => sync()
+    document.addEventListener('visibilitychange', onVis)
+    unsubTts = onTtsSpeakingChange(sync)
+    void (async () => {
+      const u = await subscribeVoice(onText, (code) => {
+        if (disposed || voiceErrShown.current) return
+        voiceErrShown.current = true
+        if (code === 'permission') showToast('麦克风权限不可用，语音控制已停用', 'error')
+      })
+      if (disposed) {
+        u()
+        return
+      }
+      unsub = u
+      sync()
+    })()
+
+    return () => {
+      disposed = true
+      document.removeEventListener('visibilitychange', onVis)
+      unsub?.()
+      unsubTts?.()
+      if (listening) {
+        listening = false
+        void stopVoiceListening()
+      }
+    }
+  }, [settings.voiceControlOn, state.phase, showToast])
 
   /* 预热 3-2-1 报数：到点现合成会晚 200-500ms，报数就落在错误的秒上 */
   useEffect(() => {

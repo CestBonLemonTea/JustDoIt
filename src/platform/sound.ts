@@ -153,13 +153,14 @@ export function playBuffer(buffer: AudioBuffer): boolean {
  * 播放语音：走语音专用链路（增益 + 低切 + 峰值压缩）。
  * 和 playBuffer 分开，是因为语音需要额外把峰值因子压下来，提示音不需要。
  */
-export function playSpeech(buffer: AudioBuffer): boolean {
+export function playSpeech(buffer: AudioBuffer, onEnded?: () => void): boolean {
   const ac = getCtx()
   if (!ac || !speechIn) return false
   try {
     const src = ac.createBufferSource()
     src.buffer = buffer
     src.connect(speechIn)
+    if (onEnded) src.onended = onEnded
     src.start()
     return true
   } catch {

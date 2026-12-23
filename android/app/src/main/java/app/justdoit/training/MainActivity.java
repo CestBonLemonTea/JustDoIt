@@ -24,6 +24,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(LoudTtsPlugin.class);
         registerPlugin(ExactAlarmPlugin.class);
         registerPlugin(TtsSettingsPlugin.class);
+        registerPlugin(VoiceCommandPlugin.class);
         super.onCreate(savedInstanceState);
         setupCountdownChannel();
     }

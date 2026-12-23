@@ -19,6 +19,66 @@ let zhOk: boolean | null = null
 /** 系统音色列表缓存：插件返回的顺序按 name 排序，索引就是 speak({voice}) 用的索引 */
 let voiceCache: VoiceInfo[] | null = null
 
+/* ------------------------- 播报状态（语音控制避让用） ------------------------- */
+
+/**
+ * 语音控制不能听见 App 自己的播报 —— 尤其「时间到，换边」里就带着「换边」两个字，
+ * 不避让等于自己触发自己。所以这里维护一个「正在说话」状态，播报期间暂停监听。
+ *
+ * 注意必须在 speak / speakLoud 一进来就同步置位，不能等合成完成，
+ * 否则合成那几百毫秒里麦克风已经开着，会录到播报开头。
+ */
+let speaking = false
+let speakToken = 0
+let speakTimer: ReturnType<typeof setTimeout> | null = null
+const speakingListeners = new Set<(busy: boolean) => void>()
+
+function setSpeaking(busy: boolean): void {
+  if (speaking === busy) return
+  speaking = busy
+  speakingListeners.forEach((fn) => fn(busy))
+}
+
+export function isTtsSpeaking(): boolean {
+  return speaking
+}
+
+export function onTtsSpeakingChange(fn: (busy: boolean) => void): () => void {
+  speakingListeners.add(fn)
+  return () => {
+    speakingListeners.delete(fn)
+  }
+}
+
+/** 按字数估一个保守的播报时长（毫秒），到点兜底释放 */
+function estimateSpeechMs(text: string): number {
+  return Math.max(1500, text.length * 280 + 1200)
+}
+
+function beginSpeaking(ms: number): number {
+  const token = ++speakToken
+  setSpeaking(true)
+  if (speakTimer) clearTimeout(speakTimer)
+  speakTimer = setTimeout(() => {
+    if (token === speakToken) {
+      speakTimer = null
+      setSpeaking(false)
+    }
+  }, ms)
+  return token
+}
+
+function endSpeaking(token: number, grace = 250): void {
+  if (token !== speakToken) return
+  if (speakTimer) clearTimeout(speakTimer)
+  speakTimer = setTimeout(() => {
+    if (token === speakToken) {
+      speakTimer = null
+      setSpeaking(false)
+    }
+  }, grace)
+}
+
 export interface VoiceInfo {
   /** 传给 speak 的索引 */
   index: number
@@ -135,6 +195,8 @@ export async function speak(
   lastAt = now
 
   const rate = Math.max(0.5, Math.min(2, opts.rate ?? 1))
+  // 语音控制避让：一进来就置忙，按字数估时兜底释放
+  const token = beginSpeaking(estimateSpeechMs(clean))
 
   if (!isNative()) {
     webSpeak(clean, rate)
@@ -156,6 +218,7 @@ export async function speak(
      * 常见失败：引擎声称支持中文，但语音包没下载（Android 报 -7 Failed to read text）。
      * 训练中一律静默，只有「试听」会把失败暴露给用户。
      */
+    endSpeaking(token, 0)
     return false
   }
 }
@@ -214,8 +277,13 @@ export async function speakLoud(
   if (!clean) return false
   if (!isNative()) return speak(clean, opts)
 
+  // 同步置忙：不能等合成完，否则这几百毫秒里语音控制还在听
+  const token = beginSpeaking(estimateSpeechMs(clean))
   const audio = await loadLoud(clean, opts)
-  if (audio && playSpeech(audio)) return true
+  if (audio) {
+    const ok = playSpeech(audio, () => endSpeaking(token, 200))
+    if (ok) return true
+  }
   // 合成失败（引擎不支持写文件 / 网络音色等）→ 退回系统 TTS
   return speak(clean, opts)
 }
@@ -240,6 +308,13 @@ export async function prewarmLoud(
 
 /** 立刻打断当前播报（离开训练页、切换阶段时用） */
 export async function stopTts(): Promise<void> {
+  // 主动打断：立刻释放「正在说话」，让语音控制可以恢复监听
+  speakToken++
+  if (speakTimer) {
+    clearTimeout(speakTimer)
+    speakTimer = null
+  }
+  setSpeaking(false)
   try {
     if (!isNative()) {
       window.speechSynthesis?.cancel()

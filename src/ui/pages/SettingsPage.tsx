@@ -10,6 +10,7 @@ import { trainingWeekdayOf } from '../../domain/week'
 import { SOUND_STYLES, previewSound } from '../../platform/sound'
 import { diagnoseNotifications, sendTestNotification, openExactAlarmSetting } from '../../platform/notify'
 import { probeTts, speak, speakLoud, openTtsInstall, listZhVoices, type VoiceInfo } from '../../platform/tts'
+import { probeVoiceControl, ensureVoicePermission } from '../../platform/voiceCommand'
 import { TRAIN_MODES, WEEKDAY_LABEL, trainModeOf } from '../../domain/types'
 import type { Plan, TrainMode } from '../../domain/types'
 import { APP_VERSION, APP_VERSION_LABEL } from '../../version'
@@ -464,6 +465,39 @@ export function SettingsPage({
           <Toggle
             checked={s.ttsCountdown}
             onChange={(v) => void updateSettings({ ttsCountdown: v })}
+          />
+        </div>
+
+        <div className="setting-item">
+          <div>
+            <div className="label">语音控制（实验）</div>
+            <div className="desc">
+              训练中说「换边」「下一组」即可推进，不用腾手点按钮；播报时会自动暂停监听，需麦克风权限
+            </div>
+          </div>
+          <Toggle
+            checked={s.voiceControlOn}
+            onChange={async (v) => {
+              if (!v) {
+                await updateSettings({ voiceControlOn: false })
+                return
+              }
+              const probe = await probeVoiceControl()
+              if (!probe.ok) {
+                showToast(
+                  probe.reason === 'web' ? '语音控制仅支持 Android App' : '本机没有可用的语音识别引擎',
+                  'error',
+                )
+                return
+              }
+              const granted = await ensureVoicePermission()
+              if (!granted) {
+                showToast('需要麦克风权限才能使用语音控制', 'error')
+                return
+              }
+              await updateSettings({ voiceControlOn: true })
+              showToast('语音控制已开启，训练中说「换边」「下一组」试试')
+            }}
           />
         </div>
 
