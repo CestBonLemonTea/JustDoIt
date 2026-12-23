@@ -51,7 +51,7 @@ import {
   isCountdownPending,
 } from '../../platform/notify'
 import { speakLoud, prewarmLoud, stopTts, isTtsSpeaking, onTtsSpeakingChange } from '../../platform/tts'
-import { subscribeVoice, startVoiceListening, stopVoiceListening } from '../../platform/voiceCommand'
+import { subscribeVoice, startVoiceListening, stopVoiceListening, setKeyCapture } from '../../platform/voiceCommand'
 import { pushBackHandler } from '../../platform/backButton'
 import { useNow } from '../useNow'
 
@@ -158,6 +158,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   /** 语音命令冷却：防止同一条命令连发两次 */
   const lastVoiceAt = useRef(0)
   const voiceErrShown = useRef(false)
+  const voiceSyncRef = useRef<(() => void) | null>(null)
 
   /**
    * 200ms 心跳：提示音 + 推进状态机。
@@ -417,38 +418,50 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   useEffect(() => () => void stopTts(), [])
 
   /**
-   * 语音控制（v1.16）：只开在「可推进」的几个阶段，且播报期间必须闭嘴。
+   * 免手控制（v1.16.1）：离线语音（说「换边」「下一组」）+ 音量键 / 耳机键保底。
    *
-   * - 阶段门控在 domain/voice.ts，命令只映射到「换边 / 下一组」两个动作，
-   *   不提供跳过动作、结束训练这类破坏性操作。
-   * - 播报期间暂停监听：否则「时间到，换边」会被自己听见，等于自己触发自己。
-   * - 任何一步失败（没权限 / 没识别引擎）都安静退回手动按钮。
+   * - 语音只在「可推进」阶段监听，且播报期间暂停：否则「时间到，换边」会被自己听见。
+   * - 按键只在「可推进」阶段捕获音量键，休息/结束等阶段音量键照常调音量；
+   *   语音和按键都走同一个 onText → matchVoiceCommand → 阶段门控。
+   * - 任何一步失败（没权限 / 模型不可用）都安静退回手动按钮，不阻塞训练。
    */
   useEffect(() => {
-    if (!settings.voiceControlOn) return
+    const voiceOn = settings.voiceControlOn
+    const keyOn = settings.keyControlOn
+    if (!voiceOn && !keyOn) return
     let disposed = false
     let listening = false
+    let keyCaptured = false
     let unsub: (() => void) | null = null
     let unsubTts: (() => void) | null = null
 
     const sync = () => {
       if (disposed) return
-      const want =
-        document.visibilityState === 'visible' &&
-        shouldListenForVoice(stateRef.current.phase) &&
-        !isTtsSpeaking()
-      if (want && !listening) {
+      const visible = document.visibilityState === 'visible'
+      const advanceable = shouldListenForVoice(stateRef.current.phase)
+
+      // 按键：可推进阶段就捕获（播报时也照常可用，手按一下比等播报说完快）
+      const wantKey = keyOn && visible && advanceable
+      if (wantKey !== keyCaptured) {
+        keyCaptured = wantKey
+        void setKeyCapture(wantKey)
+      }
+
+      // 语音：播报期间必须暂停，避免自己触发自己
+      const wantVoice = voiceOn && visible && advanceable && !isTtsSpeaking()
+      if (wantVoice && !listening) {
         listening = true
         void startVoiceListening().then((ok) => {
           if (!ok && !disposed) listening = false
         })
-      } else if (!want && listening) {
+      } else if (!wantVoice && listening) {
         listening = false
         void stopVoiceListening()
       }
     }
+    voiceSyncRef.current = sync
 
-    const onText = (text: string) => {
+    const onText = (text: string, kind: string) => {
       const cmd = matchVoiceCommand(text)
       if (!cmd) return
       const s = stateRef.current
@@ -456,7 +469,8 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
       const action = voiceActionFor(cmd, s.phase, { perSide: !!e?.perSide, side: s.side })
       if (!action) return
       const now = Date.now()
-      if (now - lastVoiceAt.current < 1200) return
+      // 语音误识别可能连发；按键是手按的，间隔短一点
+      if (now - lastVoiceAt.current < (kind === 'key' ? 300 : 1200)) return
       lastVoiceAt.current = now
       haptics.tap(30)
       showToast(cmd === 'swap' ? '已识别：换边' : '已识别：下一组')
@@ -485,6 +499,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
 
     return () => {
       disposed = true
+      if (voiceSyncRef.current === sync) voiceSyncRef.current = null
       document.removeEventListener('visibilitychange', onVis)
       unsub?.()
       unsubTts?.()
@@ -492,8 +507,17 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
         listening = false
         void stopVoiceListening()
       }
+      if (keyCaptured) {
+        keyCaptured = false
+        void setKeyCapture(false)
+      }
     }
-  }, [settings.voiceControlOn, state.phase, showToast])
+  }, [settings.voiceControlOn, settings.keyControlOn, showToast])
+
+  /* 阶段变化时通知上面的 sync 重新判断：该听就听、该放就放 */
+  useEffect(() => {
+    voiceSyncRef.current?.()
+  }, [state.phase])
 
   /* 预热 3-2-1 报数：到点现合成会晚 200-500ms，报数就落在错误的秒上 */
   useEffect(() => {

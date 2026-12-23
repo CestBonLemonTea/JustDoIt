@@ -225,6 +225,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     resetHourMigrated: true,
     keepAwakeOnTrain: obj.keepAwakeOnTrain === true,
     voiceControlOn: obj.voiceControlOn === true,
+    keyControlOn: obj.keyControlOn === true,
     personalization: {
       themeId: str(p.themeId, DEFAULT_PERSONALIZATION.themeId),
       accent: /^#[0-9a-fA-F]{3,8}$/.test(str(p.accent)) ? str(p.accent) : DEFAULT_PERSONALIZATION.accent,

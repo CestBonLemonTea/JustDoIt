@@ -1892,4 +1892,13 @@ describe('语音控制：关键词匹配与阶段门控', () => {
     expect(shouldListenForVoice('TRANSITION_REST')).toBe(false)
     expect(shouldListenForVoice('SESSION_DONE')).toBe(false)
   })
+
+  it('免手控制两个开关默认关闭，只认布尔 true', () => {
+    const def = sanitizeSettings({} as never)
+    expect(def.voiceControlOn).toBe(false)
+    expect(def.keyControlOn).toBe(false)
+    expect(sanitizeSettings({ keyControlOn: true } as never).keyControlOn).toBe(true)
+    expect(sanitizeSettings({ keyControlOn: 'true' } as never).keyControlOn).toBe(false)
+    expect(sanitizeSettings({ voiceControlOn: 1 } as never).voiceControlOn).toBe(false)
+  })
 })

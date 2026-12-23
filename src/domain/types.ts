@@ -160,8 +160,10 @@ export interface Settings {
   resetHourMigrated?: boolean
   /** 训练中保持屏幕常亮，默认关 */
   keepAwakeOnTrain: boolean
-  /** 语音控制：训练中说「换边」「下一组」推进，默认关（需麦克风权限） */
+  /** 离线语音控制：训练中说「换边」「下一组」推进，默认关（需麦克风权限） */
   voiceControlOn: boolean
+  /** 按键控制：训练中音量上 = 下一组，音量下 = 换边，默认关（无需权限） */
+  keyControlOn: boolean
   /** 个性化外观 */
   personalization: Personalization
 }
@@ -232,6 +234,7 @@ export const DEFAULT_SETTINGS: Settings = {
   resetHourMigrated: true,
   keepAwakeOnTrain: false,
   voiceControlOn: false,
+  keyControlOn: false,
   personalization: DEFAULT_PERSONALIZATION,
 }
 

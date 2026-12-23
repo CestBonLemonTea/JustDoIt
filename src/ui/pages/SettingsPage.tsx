@@ -10,7 +10,7 @@ import { trainingWeekdayOf } from '../../domain/week'
 import { SOUND_STYLES, previewSound } from '../../platform/sound'
 import { diagnoseNotifications, sendTestNotification, openExactAlarmSetting } from '../../platform/notify'
 import { probeTts, speak, speakLoud, openTtsInstall, listZhVoices, type VoiceInfo } from '../../platform/tts'
-import { probeVoiceControl, ensureVoicePermission } from '../../platform/voiceCommand'
+import { probeVoiceControl, ensureVoicePermission, isNativeApp } from '../../platform/voiceCommand'
 import { TRAIN_MODES, WEEKDAY_LABEL, trainModeOf } from '../../domain/types'
 import type { Plan, TrainMode } from '../../domain/types'
 import { APP_VERSION, APP_VERSION_LABEL } from '../../version'
@@ -470,9 +470,9 @@ export function SettingsPage({
 
         <div className="setting-item">
           <div>
-            <div className="label">语音控制（实验）</div>
+            <div className="label">语音控制（离线）</div>
             <div className="desc">
-              训练中说「换边」「下一组」即可推进，不用腾手点按钮；播报时会自动暂停监听，需麦克风权限
+              训练中说「换边」「下一组」即可推进，不用腾手点按钮；离线识别、不联网，播报时会自动暂停监听，需麦克风权限
             </div>
           </div>
           <Toggle
@@ -485,7 +485,7 @@ export function SettingsPage({
               const probe = await probeVoiceControl()
               if (!probe.ok) {
                 showToast(
-                  probe.reason === 'web' ? '语音控制仅支持 Android App' : '本机没有可用的语音识别引擎',
+                  probe.reason === 'web' ? '语音控制仅支持 Android App' : '离线语音模型不可用，请重新安装 App',
                   'error',
                 )
                 return
@@ -497,6 +497,26 @@ export function SettingsPage({
               }
               await updateSettings({ voiceControlOn: true })
               showToast('语音控制已开启，训练中说「换边」「下一组」试试')
+            }}
+          />
+        </div>
+
+        <div className="setting-item">
+          <div>
+            <div className="label">音量键 / 耳机键控制</div>
+            <div className="desc">
+              训练中音量上 = 下一组，音量下 = 换边（耳机线控播放键 = 下一组）；只在训练进行时可推进的阶段生效，不需要权限
+            </div>
+          </div>
+          <Toggle
+            checked={s.keyControlOn}
+            onChange={async (v) => {
+              if (v && !isNativeApp()) {
+                showToast('按键控制仅支持 Android App', 'error')
+                return
+              }
+              await updateSettings({ keyControlOn: v })
+              if (v) showToast('按键控制已开启：训练中音量上 = 下一组，音量下 = 换边')
             }}
           />
         </div>

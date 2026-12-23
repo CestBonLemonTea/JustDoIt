@@ -10,6 +10,7 @@ type TextCb = (d: { text: string; kind: string }) => void
 const textCbs = new Set<TextCb>()
 let available = false
 let listening = false
+let keyCapture = false
 
 export const VoiceCommandWeb = {
   async isAvailable() {
@@ -23,6 +24,9 @@ export const VoiceCommandWeb = {
   },
   async stop() {
     listening = false
+  },
+  async setKeyCapture(options: { enabled: boolean }) {
+    keyCapture = Boolean(options?.enabled)
   },
   async addListener(eventName: string, listener: any) {
     if (eventName === 'text') textCbs.add(listener)
@@ -44,10 +48,18 @@ if (devHost) {
     },
     emit(text: string) {
       if (!listening) return
-      textCbs.forEach((cb) => cb({ text, kind: 'partial' }))
+      textCbs.forEach((cb) => cb({ text, kind: 'kws' }))
+    },
+    /** 模拟按了一下音量键：走按键通道，不依赖语音监听是否打开 */
+    pressKey(text: string) {
+      if (!keyCapture) return
+      textCbs.forEach((cb) => cb({ text, kind: 'key' }))
     },
     isListening() {
       return listening
+    },
+    isKeyCapture() {
+      return keyCapture
     },
   }
 }

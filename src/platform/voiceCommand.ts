@@ -13,6 +13,7 @@ interface VoiceCommandPlugin {
   requestMic(): Promise<{ granted: boolean }>
   start(): Promise<void>
   stop(): Promise<void>
+  setKeyCapture(options: { enabled: boolean }): Promise<void>
   addListener(eventName: 'text', listener: (d: { text: string; kind: string }) => void): Promise<PluginListenerHandle>
   addListener(eventName: 'error', listener: (d: { code: string }) => void): Promise<PluginListenerHandle>
 }
@@ -24,6 +25,11 @@ const VoiceCommand = registerPlugin<VoiceCommandPlugin>('VoiceCommand', {
 function isNative(): boolean {
   const cap = (window as any).Capacitor
   return Boolean(cap?.isNativePlatform?.())
+}
+
+/** 是否运行在 Android App 里（设置页用来提示按键控制只在 App 生效） */
+export function isNativeApp(): boolean {
+  return isNative()
 }
 
 export interface VoiceProbe {
@@ -53,14 +59,14 @@ export async function ensureVoicePermission(): Promise<boolean> {
   }
 }
 
-/** 订阅识别文本；返回取消订阅函数 */
+/** 订阅识别文本（kind: kws 离线关键词 / key 音量键）；返回取消订阅函数 */
 export async function subscribeVoice(
-  onText: (text: string) => void,
+  onText: (text: string, kind: string) => void,
   onError?: (code: string) => void,
 ): Promise<() => void> {
   if (!isNative()) return () => {}
   try {
-    const h1 = await VoiceCommand.addListener('text', (d) => onText(d.text))
+    const h1 = await VoiceCommand.addListener('text', (d) => onText(d.text, d.kind))
     const h2 = await VoiceCommand.addListener('error', (d) => onError?.(d.code))
     return () => {
       void h1.remove()
@@ -86,6 +92,16 @@ export async function stopVoiceListening(): Promise<void> {
   if (!isNative()) return
   try {
     await VoiceCommand.stop()
+  } catch {
+    /* noop */
+  }
+}
+
+/** 开关音量键 / 耳机键捕获（仅训练中可推进的阶段打开，其余时候音量键照常调音量） */
+export async function setKeyCapture(enabled: boolean): Promise<void> {
+  if (!isNative()) return
+  try {
+    await VoiceCommand.setKeyCapture({ enabled })
   } catch {
     /* noop */
   }

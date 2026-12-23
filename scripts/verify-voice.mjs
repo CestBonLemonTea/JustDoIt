@@ -83,6 +83,7 @@ await page.waitForTimeout(1200)
 
 const body = () => page.locator('body').innerText()
 const listening = () => page.evaluate(() => window.__voiceMock?.isListening?.() ?? false)
+const keyCapture = () => page.evaluate(() => window.__voiceMock?.isKeyCapture?.() ?? false)
 const emit = async (text) => {
   await page.evaluate((t) => window.__voiceMock.emit(t), text)
   // 等过 1.2s 命令冷却，避免连续两条命令互相吞掉
@@ -119,6 +120,15 @@ await page.waitForTimeout(700)
 ok((await item.locator('.toggle').getAttribute('aria-checked')) === 'true', '开启后开关打开')
 ok(/语音控制已开启/.test(await body()), '给出开启提示')
 
+// 音量键 / 耳机键保底开关（不需要权限）
+const keyItem = page.locator('.setting-item').filter({ hasText: '音量键' }).first()
+ok((await keyItem.count()) === 1, '设置 → 提醒 里有「音量键 / 耳机键控制」开关')
+ok((await keyItem.locator('.toggle').getAttribute('aria-checked')) === 'false', '按键控制默认关闭')
+await keyItem.locator('.toggle').click()
+await page.waitForTimeout(600)
+ok((await keyItem.locator('.toggle').getAttribute('aria-checked')) === 'true', '按键控制开启')
+ok(/按键控制已开启/.test(await body()), '给出按键开启提示')
+
 /* ----------------------------- 2. 训练页语音推进 ----------------------------- */
 await page.locator('.tabbar button').filter({ hasText: '今日' }).first().click()
 await page.waitForTimeout(500)
@@ -127,6 +137,7 @@ await page.waitForTimeout(900)
 
 ok((await page.locator('.train').count()) === 1, '进入训练页')
 ok((await listening()) === true, '就绪态开始监听')
+ok((await keyCapture()) === true, '就绪态捕获音量键')
 ok(/左侧/.test(await body()), '从左侧开始')
 
 // 就绪态说「换边」不响应（还没做左侧）
@@ -152,6 +163,7 @@ await emit('下一组')
 t = await body()
 ok(/跳过休息/.test(t), '右侧说「下一组」→ 完成本组进入休息')
 ok((await listening()) === false, '休息倒计时期间停止监听')
+ok((await keyCapture()) === false, '休息倒计时期间放开音量键（照常调音量）')
 
 // 休息中说「下一组」不响应
 await emit('下一组')
@@ -181,6 +193,13 @@ await page.evaluate(() => {
 })
 await page.waitForTimeout(500)
 ok((await listening()) === true, '回前台恢复监听')
+
+// 按键保底：进行中按音量上（下一组）= 完成本组
+ok((await keyCapture()) === true, '进行中开启按键捕获')
+await page.evaluate(() => window.__voiceMock.pressKey('下一组'))
+await page.waitForTimeout(500)
+t = await body()
+ok(/已识别：下一组/.test(t), '按音量上 = 下一组，有识别提示')
 
 log(`\n页面报错: ${errors.length ? errors.slice(0, 3).join(' | ') : '无'}`)
 ok(errors.length === 0, '无页面报错')

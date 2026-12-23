@@ -6,6 +6,7 @@ import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.KeyEvent;
 
 import com.getcapacitor.BridgeActivity;
 
@@ -27,6 +28,25 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(VoiceCommandPlugin.class);
         super.onCreate(savedInstanceState);
         setupCountdownChannel();
+    }
+
+    /**
+     * 音量键 / 耳机线控键做「下一组 / 换边」（v1.16.1）。
+     *
+     * 只有按键控制开启、且处于可推进阶段时，VoiceCommandPlugin.isMappedKey 才返回 true；
+     * 这时 DOWN/UP 都要消费掉（返回 true），否则按一下还会顺带把音量调了。
+     * 长按重复事件（repeatCount > 0）只消费不触发，避免一次长按连跳好几组。
+     */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        int code = event.getKeyCode();
+        if (VoiceCommandPlugin.isMappedKey(code)) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                VoiceCommandPlugin.handleKeyEvent(code);
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     /**
