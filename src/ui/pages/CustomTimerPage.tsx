@@ -102,6 +102,45 @@ export function CustomTimerPage({
   const valuePresets = preview.metric === 'duration' ? ['20', '30', '45', '60'] : ['8', '10', '12', '15']
   const restPresets = ['15', '30', '60', '90']
 
+  /** 最近用过的自定义计时：从本机保存的自定义会话里去重取前 4 个，点一下就能再次使用 */
+  const recent = useMemo(() => {
+    const seen = new Set<string>()
+    const out: CustomExerciseInput[] = []
+    const list = data.sessions
+      .filter((s) => s.custom === true && !!s.snapshot.exercises[0])
+      .sort((a, b) => b.startedAt - a.startedAt)
+    for (const s of list) {
+      const e = s.snapshot.exercises[0]
+      const cfg = normalizeCustomInput({
+        name: e.name,
+        tag: e.tag,
+        metric: e.metric,
+        value: e.value,
+        sets: e.sets,
+        perSide: e.perSide,
+        restSec: e.restSec,
+      })
+      const key = `${cfg.name}|${cfg.tag}|${cfg.metric}|${cfg.value}|${cfg.sets}|${cfg.perSide}|${cfg.restSec}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(cfg)
+      if (out.length >= 4) break
+    }
+    return out
+  }, [data.sessions])
+
+  const applyRecent = (cfg: CustomExerciseInput) => {
+    setName(cfg.name)
+    setTag(cfg.tag)
+    // 复用后如果又改了名字，仍按名字关键词重新归类
+    setTagTouched(false)
+    setMetric(cfg.metric)
+    setValue(String(cfg.value))
+    setSets(String(cfg.sets))
+    setRest(String(cfg.restSec))
+    setPerSide(cfg.perSide)
+  }
+
   const submit = () => {
     if (!valid) {
       showToast('请填写有效的时长 / 次数 / 组数', 'error')
@@ -138,6 +177,39 @@ export function CustomTimerPage({
           <h1>自定义计时</h1>
         </div>
       </div>
+
+      {recent.length > 0 && (
+        <>
+          <div className="section-title" style={{ marginTop: 0 }}>
+            最近用过
+          </div>
+          <div className="recent-list">
+            {recent.map((cfg) => {
+              const unitOf = cfg.metric === 'duration' ? '秒' : '次'
+              return (
+                <button
+                  key={`${cfg.name}|${cfg.metric}|${cfg.value}|${cfg.sets}|${cfg.perSide}|${cfg.restSec}`}
+                  type="button"
+                  className="recent-item"
+                  onClick={() => applyRecent(cfg)}
+                >
+                  <span className="ri-name">{cfg.name}</span>
+                  <span className="ri-meta">
+                    {buildScheme({
+                      metric: cfg.metric,
+                      value: cfg.value,
+                      unitLabel: unitOf,
+                      sets: cfg.sets,
+                      perSide: cfg.perSide,
+                    })}{' '}
+                    · 休息 {cfg.restSec}s
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </>
+      )}
 
       <div className="section-title">动作</div>
       <div className="setting-group custom-form">
@@ -275,7 +347,8 @@ export function CustomTimerPage({
         <div className="cs-main">{valid ? `${scheme} · 组间休息 ${preview.restSec} 秒` : '请先填写完整的训练量'}</div>
         <div className="cs-sub">
           {preview.perSide ? '每侧动作：左侧完成后点「换边」自动开始右侧。' : ''}
-          独立小工具：不改动周计划，也不计入训练历史与统计；准备倒计时按设置里的 {data.settings.leadInSec} 秒。
+          独立小工具：不改动周计划，也不计入训练历史与统计；记录只保存在本机，方便下次再用。准备倒计时按设置里的{' '}
+          {data.settings.leadInSec} 秒。
         </div>
       </div>
 

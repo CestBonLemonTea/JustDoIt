@@ -318,8 +318,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     const ids = new Set(stale.map((s) => s.id))
     // 跨天还没点过【开始】的会话直接丢掉，别在历史里留一条 0 组的空记录；
-    // 自定义计时是独立小工具，跨天一律清掉，不进训练历史
-    const drop = new Set(stale.filter((s) => !hasBegun(s) || s.custom === true).map((s) => s.id))
+    // 自定义计时同样保留已开始的记录（不进训练历史/统计，但可以继续或复用）
+    const drop = new Set(stale.filter((s) => !hasBegun(s)).map((s) => s.id))
     const sessions = cur.sessions
       .filter((s) => !drop.has(s.id))
       .map((s) => (ids.has(s.id) ? { ...s, status: 'finished' as const, endedAt: now, runtime: null } : s))
@@ -332,15 +332,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   /**
    * 自定义计时是独立小工具：开新的训练 / 单练 / 自定义计时之前，把还没结束的
-   * 临时会话直接清掉。它不写周计划、不进训练历史，也不占任何方案日。
+   * 临时会话收尾（已开始的保留为 finished 供以后复用，没开始的丢掉）。
+   * 它不写周计划、不进训练历史与统计，也不占任何方案日。
    */
   const closeCustomSessions = useCallback(async (): Promise<Session[]> => {
     const cur = dataRef.current
-    const active = cur.sessions.filter((s) => s.custom === true)
+    const active = cur.sessions.filter((s) => s.custom === true && s.status === 'active')
     if (!active.length) return cur.sessions
-    const drop = new Set(active.map((s) => s.id))
+    const now = Date.now()
+    const drop = new Set(active.filter((s) => !hasBegun(s)).map((s) => s.id))
     drop.forEach((id) => discardedRef.current.add(id))
-    const sessions = cur.sessions.filter((s) => !drop.has(s.id))
+    const sessions = cur.sessions
+      .filter((s) => !drop.has(s.id))
+      .map((s) =>
+        s.custom === true && s.status === 'active'
+          ? { ...s, status: 'finished' as const, endedAt: now, runtime: null }
+          : s,
+      )
     await storage.saveSessions(sessions)
     const next = { ...cur, sessions }
     setData(next)

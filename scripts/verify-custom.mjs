@@ -193,7 +193,10 @@ ok(/开始训练/.test(t) && !/继续训练/.test(t), '返回今日后仍显示�
 ok(/0%/.test(t) && /0 \/ 2 组/.test(t), '今日计划进度保持 0%')
 ok(!/自定义计时进行中/.test(t), '完成后没有残留的进行中横幅')
 list = await sessions()
-ok(!list.some((x) => x.custom && x.day === '腿部拉伸'), '完成后临时会话已清理，不留痕')
+ok(
+  list.some((x) => x.custom && x.day === '腿部拉伸' && x.status === 'finished'),
+  '完成后会话保留在本机（供以后复用）',
+)
 
 /* ----------------------------- 4. 历史记录（不应出现自定义计时） ----------------------------- */
 await page.locator('.tabbar button').filter({ hasText: '历史' }).first().click()
@@ -212,6 +215,7 @@ ok((await page.locator('#custom-name').inputValue()) === '腿部拉伸', '再次
 ok((await page.locator('#custom-value').inputValue()) === '45', '记住上次时长')
 ok((await page.locator('#custom-sets').inputValue()) === '2', '记住上次组数')
 ok((await page.locator('.custom-row .toggle').getAttribute('aria-checked')) === 'true', '记住上次每侧开关')
+ok((await page.locator('.recent-item').filter({ hasText: '腿部拉伸' }).count()) === 1, '「最近用过」列出之前的自定义计时')
 await page.locator('#custom-name').fill('肩部拉伸')
 await page.waitForTimeout(150)
 await clickBtn('开始计时', 'primary')
@@ -246,11 +250,22 @@ await page.waitForTimeout(800)
 t = await body()
 ok(!/自定义计时进行中/.test(t), '结束计时后横幅消失')
 list = await sessions()
-ok(!list.some((x) => x.custom && x.day === '肩部拉伸'), '结束计时后临时会话被清理')
+const endedCustom = list.find((x) => x.custom && x.day === '肩部拉伸')
+ok(endedCustom?.status === 'abandoned', '结束计时后会话保留在本机（未完成组标记为 abandoned）')
 
 /* ----------------------------- 6. 次数型 ----------------------------- */
 await page.locator('button[aria-label="自定义计时"]').click()
 await page.waitForTimeout(600)
+ok((await page.locator('.recent-item').filter({ hasText: '腿部拉伸' }).count()) === 1, '「最近用过」包含更早的腿部拉伸')
+ok((await page.locator('.recent-item').filter({ hasText: '肩部拉伸' }).count()) === 1, '「最近用过」包含刚结束的肩部拉伸')
+await page.locator('.recent-item').filter({ hasText: '腿部拉伸' }).first().click()
+await page.waitForTimeout(200)
+ok(
+  (await page.locator('#custom-name').inputValue()) === '腿部拉伸' &&
+    (await page.locator('#custom-value').inputValue()) === '45' &&
+    (await page.locator('#custom-sets').inputValue()) === '2',
+  '点「最近用过」一键回填参数',
+)
 await page.locator('.custom-row .segmented button').filter({ hasText: '次数' }).click()
 await page.waitForTimeout(200)
 await page.locator('#custom-name').fill('深蹲')
@@ -286,7 +301,8 @@ ok(
 await clickBtn('返回今日', 'primary')
 await page.waitForTimeout(500)
 list = await sessions()
-ok(!list.some((x) => x.custom), '所有自定义计时临时会话均已清理')
+ok(list.filter((x) => x.custom).length >= 3, '自定义计时记录都保留在本机')
+ok(!list.some((x) => !x.custom), '没有自定义计时被写成普通训练记录')
 
 /* ----------------------------- 7. 周计划保持原样 ----------------------------- */
 const planEx = await page.evaluate(async () => {

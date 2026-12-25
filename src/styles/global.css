@@ -3183,3 +3183,37 @@ select:focus {
   border-color: rgba(255, 106, 43, 0.4);
   color: #ffd0b8;
 }
+
+.recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 4px;
+}
+.recent-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  text-align: left;
+}
+.recent-item:active {
+  border-color: var(--accent-border, rgba(255, 106, 43, 0.45));
+  background: var(--accent-soft);
+}
+.recent-item .ri-name {
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recent-item .ri-meta {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--muted);
+}

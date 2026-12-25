@@ -57,7 +57,6 @@ export default function App() {
     toast,
     toastTone,
     saveSession,
-    discardSession,
     activeSessionFor,
     showToast,
     bgUrl,
@@ -320,14 +319,7 @@ export default function App() {
 
       {route.name === 'train' && (
         <div className="screen fullscreen">
-          <TrainPage
-            session={route.session}
-            onExit={(finished) => {
-              // 自定义计时是独立小工具：结束 / 完成后直接清掉临时会话，不进训练历史
-              if (route.session.custom && finished) void discardSession(route.session.id)
-              exitTraining()
-            }}
-          />
+          <TrainPage session={route.session} onExit={exitTraining} />
         </div>
       )}
 
