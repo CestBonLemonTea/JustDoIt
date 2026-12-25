@@ -144,6 +144,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   const { data, saveSession, discardSession, showToast, gifUrl, recoverAsset } = useApp()
   const settings = data.settings
   const gifMode = settings.personalization.gifMode && !!gifUrl
+  const isCustom = session.custom === true
 
   const [state, setState] = useState<TrainState>(() => {
     const hasProgress = session.records.some((r) => r.status !== 'pending')
@@ -998,24 +999,28 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
         </div>
       </Modal>
 
-      <Modal open={exitConfirm} title="结束本次训练？" onClose={() => setExitConfirm(false)}>
+      <Modal
+        open={exitConfirm}
+        title={isCustom ? '结束本次自定义计时？' : '结束本次训练？'}
+        onClose={() => setExitConfirm(false)}
+      >
         <div className="body">
           <div>
             <strong>暂时退出</strong>：进度保留，下次可以接着练
           </div>
           <div style={{ marginTop: 6 }}>
-            <strong>结束训练</strong>：本次收尾，进度定格在已完成的部分
+            <strong>{isCustom ? '结束计时' : '结束训练'}</strong>：本次收尾，进度定格在已完成的部分
           </div>
         </div>
         <div className="modal-actions stack">
           <button className="btn primary" onClick={confirmFinish}>
-            结束训练
+            {isCustom ? '结束计时' : '结束训练'}
           </button>
           <button className="btn secondary" onClick={confirmExit}>
             暂时退出
           </button>
           <button className="btn ghost" onClick={() => setExitConfirm(false)}>
-            继续训练
+            {isCustom ? '继续计时' : '继续训练'}
           </button>
         </div>
       </Modal>
@@ -1095,7 +1100,17 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
       <div className="train">
         <div className="result">
           <div className={`percent ${percent === 100 ? 'full' : ''}`}>{percent}%</div>
-          <div className="title">{percent === 100 ? '全部完成 🎉' : done === 0 ? '本次未完成任何组' : '训练已结束'}</div>
+          <div className="title">
+            {percent === 100
+              ? isCustom
+                ? '计时完成 🎉'
+                : '全部完成 🎉'
+              : done === 0
+                ? '本次未完成任何组'
+                : isCustom
+                  ? '计时已结束'
+                  : '训练已结束'}
+          </div>
           <div className="meta">
             {done} / {total} 组{skipped > 0 ? ` · 跳过 ${skipped} 组` : ''} · 用时约 {minutes} 分钟
           </div>
@@ -1159,9 +1174,15 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     state.phase !== 'SET_LEADIN' && state.phase !== 'SET_TIMEUP' ? (
       <>
         <div className="train-head">
-          <button className="icon-btn" onClick={() => setSheetOpen(true)} aria-label="替换动作">
-            ⇄
-          </button>
+          {isCustom ? (
+            <span className="icon-btn custom-ico" aria-hidden="true">
+              ⏱
+            </span>
+          ) : (
+            <button className="icon-btn" onClick={() => setSheetOpen(true)} aria-label="替换动作">
+              ⇄
+            </button>
+          )}
           <button className="head-main" onClick={() => setListOpen(true)} aria-label="查看当前分段动作清单">
             <div className="head-title">
               {headTitle}

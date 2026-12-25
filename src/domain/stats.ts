@@ -39,6 +39,8 @@ function dateKey(ts: number): string {
 export function countableSessions(sessions: Session[]): Session[] {
   return sessions.filter((s) => {
     if (s.status === 'abandoned') return false
+    // 自定义计时是独立小工具，不参与训练历史 / 统计
+    if (s.custom === true) return false
     const p = progressOfSession(s)
     return s.status === 'finished' || p.doneSets > 0
   })

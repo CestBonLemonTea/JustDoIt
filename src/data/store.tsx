@@ -76,6 +76,8 @@ interface AppContextValue {
   recoverAsset: (kind: AssetKind) => Promise<boolean>
   /** 把跨天的未结束会话收尾，返回最新列表（无变化时返回 null） */
   sweepStaleSessions: () => Promise<Session[] | null>
+  /** 收尾进行中的自定义计时（开新训练前调用）：已开始的记为完成，没开始的丢弃，返回最新列表 */
+  closeCustomSessions: () => Promise<Session[]>
   /** 导出全部结构化数据为 JSON 文件 */
   exportData: () => Promise<void>
   /** 导入备份：merge 追加 / replace 覆盖 */
@@ -315,13 +317,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!stale.length) return null
 
     const ids = new Set(stale.map((s) => s.id))
-    // 跨天还没点过【开始】的会话直接丢掉，别在历史里留一条 0 组的空记录
-    const drop = new Set(stale.filter((s) => !hasBegun(s)).map((s) => s.id))
+    // 跨天还没点过【开始】的会话直接丢掉，别在历史里留一条 0 组的空记录；
+    // 自定义计时是独立小工具，跨天一律清掉，不进训练历史
+    const drop = new Set(stale.filter((s) => !hasBegun(s) || s.custom === true).map((s) => s.id))
     const sessions = cur.sessions
       .filter((s) => !drop.has(s.id))
       .map((s) => (ids.has(s.id) ? { ...s, status: 'finished' as const, endedAt: now, runtime: null } : s))
     await storage.saveSessions(sessions)
     setData((d) => (d ? { ...d, sessions } : d))
+    // 同步 ref：紧接着的 saveSession 会读 dataRef.current，别让它把刚收尾的结果覆盖掉
+    dataRef.current = { ...cur, sessions }
+    return sessions
+  }, [])
+
+  /**
+   * 自定义计时是独立小工具：开新的训练 / 单练 / 自定义计时之前，把还没结束的
+   * 临时会话直接清掉。它不写周计划、不进训练历史，也不占任何方案日。
+   */
+  const closeCustomSessions = useCallback(async (): Promise<Session[]> => {
+    const cur = dataRef.current
+    const active = cur.sessions.filter((s) => s.custom === true)
+    if (!active.length) return cur.sessions
+    const drop = new Set(active.map((s) => s.id))
+    drop.forEach((id) => discardedRef.current.add(id))
+    const sessions = cur.sessions.filter((s) => !drop.has(s.id))
+    await storage.saveSessions(sessions)
+    const next = { ...cur, sessions }
+    setData(next)
+    dataRef.current = next
     return sessions
   }, [])
 
@@ -628,6 +651,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       clearAsset,
       recoverAsset,
       sweepStaleSessions,
+      closeCustomSessions,
       exportData,
       importData,
       markDayOff,
@@ -660,6 +684,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       clearAsset,
       recoverAsset,
       sweepStaleSessions,
+      closeCustomSessions,
       exportData,
       importData,
       markDayOff,

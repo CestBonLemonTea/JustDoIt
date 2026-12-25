@@ -6,6 +6,7 @@ import {
   parseRest,
   parseSubstitutes,
   parseWeekday,
+  isOutOfRangeWeekday,
   buildScheme,
   canUseForm,
   nameImpliesPerSide,
@@ -43,9 +44,16 @@ import {
 } from '../machine'
 import type { DayPlan, Plan, SessionSnapshot, Settings } from '../types'
 import { DEFAULT_SETTINGS } from '../types'
-import { createSession, createSoloSession, createSubstituteSoloSession } from '../session'
+import {
+  createSession,
+  createSoloSession,
+  createSubstituteSoloSession,
+  createCustomSession,
+  normalizeCustomInput,
+} from '../session'
 import { latestSessionFor } from '../progress'
 import { parseMarkdownPlan } from '../../import/markdown'
+import { tableToDoc, type SheetTable } from '../../import/excel'
 import { toPlan, buildExercise } from '../../import/raw'
 import { progressOfSession } from '../progress'
 import { overallStats, streakDays, recentWeeks } from '../stats'
@@ -1959,5 +1967,209 @@ describe('语音控制：关键词匹配与阶段门控', () => {
     expect(sanitizeSettings({ voiceControlOn: 1 } as never).voiceControlOn).toBe(false)
     expect(sanitizeSettings({ confirmSkipSwapOn: true } as never).confirmSkipSwapOn).toBe(true)
     expect(sanitizeSettings({ confirmSkipSwapOn: 'yes' } as never).confirmSkipSwapOn).toBe(false)
+  })
+})
+
+describe('导入：周八 / 周九 / 周十（超出每周 7 天）', () => {
+  it('parseWeekday 能识别 8~10 并标记为超范围', () => {
+    expect(parseWeekday('周八')).toBe(8)
+    expect(parseWeekday('周九')).toBe(9)
+    expect(parseWeekday('周十')).toBe(10)
+    expect(parseWeekday('星期十')).toBe(10)
+    expect(parseWeekday('8')).toBe(8)
+    expect(isOutOfRangeWeekday(8)).toBe(true)
+    expect(isOutOfRangeWeekday(10)).toBe(true)
+    expect(isOutOfRangeWeekday(7)).toBe(false)
+    expect(isOutOfRangeWeekday(null)).toBe(false)
+  })
+
+  it('Markdown 里周八/九/十不静默归入上一天，而是给出警告并忽略该天', () => {
+    const md = [
+      '# 周一：推日',
+      '### 训练',
+      '| 动作名称 | 方案 | 休息（s） |',
+      '|---|---|---|',
+      '| 卧推 | 10次×3组 | 60 |',
+      '# 周八：加练',
+      '### 训练',
+      '| 动作名称 | 方案 | 休息（s） |',
+      '|---|---|---|',
+      '| 周八动作 | 10次×2组 | 60 |',
+      '# 周九：加练',
+      '### 训练',
+      '| 动作名称 | 方案 | 休息（s） |',
+      '|---|---|---|',
+      '| 周九动作 | 10次×2组 | 60 |',
+      '# 周十：加练',
+      '### 训练',
+      '| 动作名称 | 方案 | 休息（s） |',
+      '|---|---|---|',
+      '| 周十动作 | 10次×2组 | 60 |',
+      '# 周二：拉日',
+      '### 训练',
+      '| 动作名称 | 方案 | 休息（s） |',
+      '|---|---|---|',
+      '| 划船 | 10次×3组 | 60 |',
+    ].join('\n')
+    const doc = parseMarkdownPlan(md, '测试')
+    expect(doc.days.map((d) => d.weekday)).toEqual([1, 2])
+    expect(doc.days[0].rows.map((r) => r.name)).toEqual(['卧推'])
+    expect(doc.days[1].rows.map((r) => r.name)).toEqual(['划船'])
+    expect(doc.warnings.some((w) => /周八.*超出每周 7 天/.test(w))).toBe(true)
+    expect(doc.warnings.some((w) => /周九.*超出每周 7 天/.test(w))).toBe(true)
+    expect(doc.warnings.some((w) => /周十.*超出每周 7 天/.test(w))).toBe(true)
+    expect(doc.days[0].rows.some((r) => r.name === '周八动作')).toBe(false)
+  })
+
+  it('Excel 里周八/九/十行被跳过并警告，合法行照常导入', () => {
+    const table: SheetTable = {
+      sheetName: '训练计划',
+      headerRow: 0,
+      headers: ['星期', '标签', '动作名称', '方案', '休息(s)'],
+      rows: [
+        ['周一', '训练', '卧推', '10次×3组', '60'],
+        ['周八', '训练', '周八动作', '10次×2组', '60'],
+        ['周九', '训练', '周九动作', '10次×2组', '60'],
+        ['周十', '训练', '周十动作', '10次×2组', '60'],
+        ['周二', '训练', '划船', '10次×3组', '60'],
+      ],
+      weekdayFromName: null,
+      mapping: { weekday: 0, tag: 1, name: 2, scheme: 3, rest: 4 },
+    }
+    const doc = tableToDoc([table], '测试')
+    expect(doc.days.map((d) => d.weekday)).toEqual([1, 2])
+    expect(doc.days[0].rows.map((r) => r.name)).toEqual(['卧推'])
+    expect(doc.days[1].rows.map((r) => r.name)).toEqual(['划船'])
+    expect(doc.warnings.some((w) => /周八.*超出每周 7 天/.test(w))).toBe(true)
+    expect(doc.warnings.some((w) => /周九.*超出每周 7 天/.test(w))).toBe(true)
+    expect(doc.warnings.some((w) => /周十.*超出每周 7 天/.test(w))).toBe(true)
+  })
+
+  it('Excel 整张表叫周八且没有星期列：整表忽略并提示，不并进周一', () => {
+    const table: SheetTable = {
+      sheetName: '周八',
+      headerRow: 0,
+      headers: ['标签', '动作名称', '方案', '休息(s)'],
+      rows: [['训练', '周八动作', '10次×2组', '60']],
+      weekdayFromName: null,
+      mapping: { tag: 0, name: 1, scheme: 2, rest: 3 },
+    }
+    const doc = tableToDoc([table], '测试')
+    expect(doc.days).toHaveLength(0)
+    expect(doc.warnings.some((w) => /周八.*超出每周 7 天/.test(w))).toBe(true)
+    expect(doc.warnings.some((w) => /没有星期信息/.test(w))).toBe(false)
+  })
+})
+
+describe('自定义计时（临时表外动作）', () => {
+  const now = new Date(2026, 11, 26, 10, 0, 0).getTime() // 周六
+  const base = {
+    name: '腿部拉伸',
+    tag: '拉伸' as const,
+    metric: 'duration' as const,
+    value: 30,
+    sets: 2,
+    perSide: true,
+    restSec: 10,
+  }
+
+  it('createCustomSession 复用会话结构：单动作、单练、自定义标记、记录铺好', () => {
+    const s = createCustomSession(base, DEFAULT_SETTINGS, '2026-12-21', now)
+    expect(s.custom).toBe(true)
+    expect(s.solo).toBe(true)
+    expect(s.planId).toBe('custom')
+    expect(s.dayPlanId.startsWith('custom-')).toBe(true)
+    expect(s.snapshot.planName).toBe('自定义计时')
+    expect(s.snapshot.dayTitle).toBe('腿部拉伸')
+    expect(s.snapshot.weekday).toBe(6)
+    expect(s.snapshot.mode).toBe('sequence')
+    expect(s.snapshot.exercises).toHaveLength(1)
+    expect(s.snapshot.exercises[0]).toMatchObject({
+      name: '腿部拉伸',
+      tag: '拉伸',
+      metric: 'duration',
+      value: 30,
+      unitLabel: '秒',
+      sets: 2,
+      perSide: true,
+      restSec: 10,
+      rawScheme: '30秒×2组（每侧）',
+    })
+    expect(s.records).toHaveLength(2)
+    expect(s.records.every((r) => r.status === 'pending')).toBe(true)
+    // 快照能直接喂给现有状态机
+    const st = createTrainState(s.snapshot, {
+      weekKey: s.weekKey,
+      transitionRestSec: 0,
+      vibrateOnTimeUp: false,
+      soundOn: false,
+      startedAt: now,
+    })
+    expect(st.phase).toBe('SET_READY')
+    expect(totalSets(st)).toBe(2)
+    // 不参与当天计划进度
+    expect(latestSessionFor([s], s.dayPlanId, '2026-12-21')).toBeUndefined()
+  })
+
+  it('normalizeCustomInput 兜底与限幅', () => {
+    expect(
+      normalizeCustomInput({
+        name: '  ',
+        tag: '拉伸',
+        metric: 'duration',
+        value: 0,
+        sets: -3,
+        perSide: 'x' as never,
+        restSec: -5,
+      }),
+    ).toEqual({
+      name: '自定义动作',
+      tag: '拉伸',
+      metric: 'duration',
+      value: 1,
+      sets: 1,
+      perSide: false,
+      restSec: 0,
+    })
+    expect(
+      normalizeCustomInput({
+        name: '俯卧撑',
+        tag: '训练',
+        metric: 'reps',
+        value: 9999,
+        sets: 1000,
+        perSide: true,
+        restSec: 9999,
+      }),
+    ).toMatchObject({ value: 999, sets: 99, restSec: 600, perSide: true })
+  })
+
+  it('sanitizeSession 保留 custom 标记', () => {
+    const s = createCustomSession(base, DEFAULT_SETTINGS, '2026-12-21', now)
+    const back = sanitizeSession(JSON.parse(JSON.stringify(s)))
+    expect(back?.custom).toBe(true)
+    expect(back?.solo).toBe(true)
+    expect(back?.snapshot.exercises[0].name).toBe('腿部拉伸')
+  })
+
+  it('完成后不计入训练历史 / 统计，也不影响当天计划进度', () => {
+    const s = createCustomSession(base, DEFAULT_SETTINGS, '2026-12-21', now)
+    const done = {
+      ...s,
+      status: 'finished' as const,
+      endedAt: now + 60_000,
+      records: s.records.map((r) => ({
+        ...r,
+        status: 'done' as const,
+        startedAt: now,
+        completedAt: now + 1000,
+      })),
+    }
+    // 结果页自己仍能算完成率，但训练统计 / 历史里不计入
+    expect(progressOfSession(done).percent).toBe(100)
+    expect(overallStats([done]).sessions).toBe(0)
+    expect(overallStats([done]).doneSets).toBe(0)
+    expect(recentWeeks([done], 4, 0, new Date(now)).every((w) => w.sessions === 0)).toBe(true)
+    expect(latestSessionFor([done], done.dayPlanId, '2026-12-21')).toBeUndefined()
   })
 })

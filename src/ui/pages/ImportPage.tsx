@@ -78,7 +78,9 @@ export function ImportPage({
       if (/\.(xlsx|xls|csv)$/i.test(file.name)) {
         const res = await readExcelFile(file)
         if (!res.days.length) {
-          const msg = '没有解析到任何训练动作，请检查表头是否包含「动作名称」与「方案」'
+          const msg =
+            res.warnings.find((w) => /超出每周 7 天/.test(w)) ??
+            '没有解析到任何训练动作，请检查表头是否包含「动作名称」与「方案」'
           setError(msg)
           showToast(msg, 'error')
           return
@@ -91,7 +93,9 @@ export function ImportPage({
         const text = await file.text()
         const parsed = parseMarkdownPlan(text, file.name.replace(/\.\w+$/, ''))
         if (!parsed.days.length) {
-          const msg = '没有识别到「# 周一：xxx」这样的日期标题，或表格格式不匹配'
+          const msg =
+            parsed.warnings.find((w) => /超出每周 7 天/.test(w)) ??
+            '没有识别到「# 周一：xxx」这样的日期标题，或表格格式不匹配'
           setError(msg)
           showToast(msg, 'error')
           return
@@ -442,7 +446,9 @@ export function ImportPage({
             onClick={() => {
               const parsed = parseMarkdownPlan(pasteText, pastePlanName())
               if (!parsed.days.length) {
-                const msg = '没有识别到日期标题或表格，请检查格式'
+                const msg =
+                  parsed.warnings.find((w) => /超出每周 7 天/.test(w)) ??
+                  '没有识别到日期标题或表格，请检查格式'
                 setError(msg)
                 showToast(msg, 'error')
                 setPasteOpen(false)

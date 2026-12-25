@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useApp } from './data/store'
 import type { DayPlan, Exercise, Session, Substitute, Weekday } from './domain/types'
 import { WEEKDAY_LABEL, dayStatus } from './domain/types'
-import { createSession, createSoloSession, createSubstituteSoloSession, isTrainingNow } from './domain/session'
+import { createSession, createSoloSession, createSubstituteSoloSession, createCustomSession, isTrainingNow } from './domain/session'
+import type { CustomExerciseInput } from './domain/session'
 import { weekKeyOf, trainingWeekdayOf, trainingDayKey } from './domain/week'
 import { onStretchReminderTap, cancelStretchReminder } from './platform/notify'
 import { TodayPage } from './ui/pages/TodayPage'
@@ -14,6 +15,7 @@ import { ImportPage } from './ui/pages/ImportPage'
 import { PlansPage } from './ui/pages/PlansPage'
 import { HistoryPage } from './ui/pages/HistoryPage'
 import { TrainPage } from './ui/pages/TrainPage'
+import { CustomTimerPage } from './ui/pages/CustomTimerPage'
 import { Toast, Modal, AppSkeleton } from './ui/components'
 import { setRootBackHandler, initHardwareBack, setExitHintHandler } from './platform/backButton'
 import { useKeyboardInset } from './ui/useKeyboardInset'
@@ -26,6 +28,7 @@ type Route =
   | { name: 'personalize' }
   | { name: 'plans' }
   | { name: 'import'; mode?: 'overwrite' | 'new' }
+  | { name: 'custom' }
   | { name: 'train'; session: Session }
 
 const TABS: Array<{ key: Tab; label: string; icon: string }> = [
@@ -48,8 +51,19 @@ function scrollKeyOf(r: Route): string | null {
 }
 
 export default function App() {
-  const { data, ready, toast, toastTone, saveSession, activeSessionFor, showToast, bgUrl, sweepStaleSessions } =
-    useApp()
+  const {
+    data,
+    ready,
+    toast,
+    toastTone,
+    saveSession,
+    discardSession,
+    activeSessionFor,
+    showToast,
+    bgUrl,
+    sweepStaleSessions,
+    closeCustomSessions,
+  } = useApp()
   const [stack, setStack] = useState<Route[]>([{ name: 'today' }])
   const [pickerOpen, setPickerOpen] = useState(false)
   const route = stack[stack.length - 1]
@@ -77,6 +91,7 @@ export default function App() {
       plans: '方案库',
       editor: '编辑训练日',
       import: '导入计划',
+      custom: '自定义计时',
       train: '训练中',
     }
     document.title = `${map[route.name] ?? '训练记录'} · JustDoIt`
@@ -122,9 +137,9 @@ export default function App() {
         push({ name: 'train', session: existing })
         return
       }
-      // 先把跨天的旧会话收尾，再判断是否还有「今天」的会话没结束。
-      const swept = await sweepStaleSessions()
-      const sessions = swept ?? data.sessions
+      // 先把跨天的旧会话收尾、把临时自定义计时收尾，再判断是否还有「今天」的会话没结束。
+      await sweepStaleSessions()
+      const sessions = await closeCustomSessions()
       const todayKey = trainingDayKey(Date.now(), data.settings.weekResetHour)
       const aliveDayIds = new Set(data.plan.days.map((d) => d.id))
       const other = sessions.find(
@@ -159,9 +174,9 @@ export default function App() {
     if (startingRef.current) return
     startingRef.current = true
     try {
-      // 先把跨天的旧会话收尾，否则昨天没结束的会话会挡住今天
-      const swept = await sweepStaleSessions()
-      const sessions = swept ?? data.sessions
+      // 先把跨天的旧会话收尾、把临时自定义计时收尾，否则会挡住今天的新训练
+      await sweepStaleSessions()
+      const sessions = await closeCustomSessions()
       const busy = sessions.find((s) => isTrainingNow(s))
       if (busy) {
         showToast(`「${busy.snapshot.dayTitle}」还没结束，先退出再开新的`, 'error')
@@ -171,6 +186,30 @@ export default function App() {
       const session = substitute
         ? createSubstituteSoloSession(data.plan, day, exercise, substitute, data.settings, wk)
         : createSoloSession(data.plan, day, exercise, data.settings, wk)
+      await saveSession(session)
+      push({ name: 'train', session })
+    } finally {
+      startingRef.current = false
+    }
+  }
+
+  /**
+   * 自定义计时：临时练一个表外动作，复用整套训练页。
+   * 不占用方案日、不参与当天进度；开新的之前先把旧的自定义计时收尾，避免同时挂两条。
+   */
+  const startCustom = async (input: CustomExerciseInput) => {
+    if (startingRef.current) return
+    startingRef.current = true
+    try {
+      await sweepStaleSessions()
+      const sessions = await closeCustomSessions()
+      const busy = sessions.find((s) => isTrainingNow(s) && !s.custom)
+      if (busy) {
+        showToast(`「${busy.snapshot.dayTitle}」还没结束，先退出再开新的`, 'error')
+        return
+      }
+      const wk = weekKeyOf(new Date(), data.settings.weekResetHour)
+      const session = createCustomSession(input, data.settings, wk)
       await saveSession(session)
       push({ name: 'train', session })
     } finally {
@@ -225,6 +264,8 @@ export default function App() {
           onImport={() => push({ name: 'import' })}
           onSettings={() => switchTab('settings')}
           onOpenWeek={() => switchTab('week')}
+          onCustom={() => push({ name: 'custom' })}
+          onResumeCustom={(session) => push({ name: 'train', session })}
         />
       )}
 
@@ -273,9 +314,20 @@ export default function App() {
         />
       )}
 
+      {route.name === 'custom' && (
+        <CustomTimerPage onBack={pop} onStart={(input) => void startCustom(input)} />
+      )}
+
       {route.name === 'train' && (
         <div className="screen fullscreen">
-          <TrainPage session={route.session} onExit={exitTraining} />
+          <TrainPage
+            session={route.session}
+            onExit={(finished) => {
+              // 自定义计时是独立小工具：结束 / 完成后直接清掉临时会话，不进训练历史
+              if (route.session.custom && finished) void discardSession(route.session.id)
+              exitTraining()
+            }}
+          />
         </div>
       )}
 

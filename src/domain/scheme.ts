@@ -123,14 +123,32 @@ export function normalizeTag(raw: string | undefined | null): Tag {
   return '训练'
 }
 
-/** 附录 B.4 星期映射 */
+/**
+ * 附录 B.4 星期映射。
+ *
+ * 除周一~周日外，也把「周八/周九/周十」和数字 8~10 解析出来（返回 8/9/10），
+ * 交给导入层去报「超出每周 7 天」的警告——否则这些单元格会被静默忽略，
+ * 行内容被合并进上一天或周一，比直接报错更难发现。
+ */
 export function parseWeekday(raw: string | undefined | null): number | null {
   const t = (raw || '').trim()
   if (!t) return null
-  const cn = t.match(/周([一二三四五六日天])|星期([一二三四五六日天])/)
+  const cn = t.match(/周([一二三四五六七八九十日天])|星期([一二三四五六七八九十日天])/)
   if (cn) {
     const ch = cn[1] || cn[2]
-    const map: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7 }
+    const map: Record<string, number> = {
+      一: 1,
+      二: 2,
+      三: 3,
+      四: 4,
+      五: 5,
+      六: 6,
+      日: 7,
+      天: 7,
+      八: 8,
+      九: 9,
+      十: 10,
+    }
     return map[ch] ?? null
   }
   const en = t.match(/\b(mon|tue|wed|thu|fri|sat|sun)/i)
@@ -138,9 +156,14 @@ export function parseWeekday(raw: string | undefined | null): number | null {
     const map: Record<string, number> = { mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6, sun: 7 }
     return map[en[1].toLowerCase()] ?? null
   }
-  const n = t.match(/^[1-7]$/)
+  const n = t.match(/^(?:[1-9]|10)$/)
   if (n) return parseInt(n[0], 10)
   return null
+}
+
+/** 一周只有 7 天，超过 7 的星期（周八/九/十）导入时只警告不落地 */
+export function isOutOfRangeWeekday(weekday: number | null | undefined): boolean {
+  return typeof weekday === 'number' && weekday > 7
 }
 
 /* ---------------------------- 替换方案解析（附录 B.3） ---------------------------- */

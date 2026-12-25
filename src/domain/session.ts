@@ -1,7 +1,20 @@
 /** 会话构建：训练开始时锁定 weekKey + 计划快照（决策四 / 3. 数据模型） */
-import type { DayPlan, Exercise, Plan, Session, SessionSnapshot, SetRecord, Settings, Substitute } from './types'
+import type {
+  DayPlan,
+  Exercise,
+  Metric,
+  Plan,
+  Session,
+  SessionSnapshot,
+  SetRecord,
+  Settings,
+  Substitute,
+  Tag,
+  Weekday,
+} from './types'
+import { TAGS, trainModeOf } from './types'
 import { buildScheme } from './scheme'
-import { trainModeOf } from './types'
+import { trainingWeekdayOf } from './week'
 import { uid } from '../import/raw'
 
 export function buildSnapshot(plan: Plan, day: DayPlan, settings: Settings): SessionSnapshot {
@@ -147,6 +160,104 @@ export function createSubstituteSoloSession(
     substitutes: [],
   }
   return createSoloSession(plan, day, asExercise, settings, weekKey, now)
+}
+
+/* ------------------------------ 自定义计时 ------------------------------ */
+
+/** 自定义计时的输入：一个表外动作，量级和计划里的动作一致（组数 × 次数/时长 × 每侧 + 组间休息） */
+export interface CustomExerciseInput {
+  name: string
+  tag: Tag
+  metric: Metric
+  value: number
+  sets: number
+  perSide: boolean
+  restSec: number
+}
+
+const clampNum = (v: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, Math.round(Number.isFinite(v) ? v : min)))
+
+/**
+ * 把表单 / 草稿里的输入收敛到合法范围。
+ * 名称留空时给一个兜底名，避免训练页标题空白。
+ */
+export function normalizeCustomInput(input: CustomExerciseInput): CustomExerciseInput {
+  const metric: Metric = input.metric === 'duration' ? 'duration' : 'reps'
+  return {
+    name: (input.name || '').trim() || '自定义动作',
+    tag: TAGS.includes(input.tag) ? input.tag : '训练',
+    metric,
+    value: clampNum(input.value, 1, metric === 'duration' ? 3600 : 999),
+    sets: clampNum(input.sets, 1, 99),
+    perSide: input.perSide === true,
+    restSec: clampNum(input.restSec, 0, 600),
+  }
+}
+
+/**
+ * 自定义计时会话。
+ *
+ * 复用整套训练流程（状态机、语音、通知、历史），只是快照里只有一个表外动作：
+ * - `solo: true` 让它不参与当天计划进度（和单练同一口径）；
+ * - `custom: true` 让今日页 / 历史页能认出它，不占用任何方案日；
+ * - `planId` 用固定值 'custom'，`dayPlanId` 每条会话唯一，互不干扰。
+ */
+export function createCustomSession(
+  rawInput: CustomExerciseInput,
+  settings: Settings,
+  weekKey: string,
+  now = Date.now(),
+): Session {
+  const input = normalizeCustomInput(rawInput)
+  const id = uid('sess')
+  const unitLabel = input.metric === 'duration' ? '秒' : '次'
+  const rawScheme = buildScheme({
+    metric: input.metric,
+    value: input.value,
+    unitLabel,
+    sets: input.sets,
+    perSide: input.perSide,
+  })
+  const snapshot: SessionSnapshot = {
+    planId: 'custom',
+    planName: '自定义计时',
+    dayTitle: input.name,
+    weekday: trainingWeekdayOf(new Date(now), settings.weekResetHour) as Weekday,
+    mode: 'sequence',
+    exercises: [
+      {
+        exerciseId: uid('ex'),
+        name: input.name,
+        tag: input.tag,
+        metric: input.metric,
+        value: input.value,
+        unitLabel,
+        sets: input.sets,
+        restSec: input.restSec,
+        leadInSec: settings.leadInSec,
+        perSide: input.perSide,
+        rawScheme,
+        cues: '',
+        substitutes: [],
+      },
+    ],
+  }
+  return {
+    id,
+    planId: 'custom',
+    dayPlanId: `custom-${id}`,
+    weekKey,
+    startedAt: now,
+    endedAt: null,
+    status: 'active',
+    transitionRestSec: settings.transitionRestSec,
+    snapshot,
+    records: buildRecords(id, snapshot.exercises),
+    runtime: null,
+    solo: true,
+    custom: true,
+  }
 }
 
 export function sessionDurationMin(session: Session): number {

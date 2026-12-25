@@ -4,7 +4,7 @@
  * - 合并单元格向下填充
  * - 多 sheet：sheet 名含周一~周日 → 按 sheet 分日；否则按「星期」列分日
  */
-import { parseWeekday } from '../domain/scheme'
+import { parseWeekday, isOutOfRangeWeekday } from '../domain/scheme'
 import type { ParsedDay, ParsedDoc, RawRow } from './raw'
 import { detectColumns, isSkippableTable, rowsFromTable, normalizeText } from './raw'
 import type { FieldKey } from './raw'
@@ -42,12 +42,14 @@ export async function readWorkbook(buf: ArrayBuffer): Promise<{ tables: SheetTab
     }
     const headers = (matrix[headerRow] ?? []).map((c) => normalizeText(String(c ?? '')))
     const rows = matrix.slice(headerRow + 1).map((r) => r.map((c) => String(c ?? '')))
+    const nameWeekday = parseWeekday(name)
     return {
       sheetName: name,
       headerRow,
       headers,
       rows,
-      weekdayFromName: parseWeekday(name),
+      // 周八/九/十只用于提示，不当作合法星期（否则预览里 WEEKDAY_LABEL 取不到值）
+      weekdayFromName: nameWeekday && nameWeekday <= 7 ? nameWeekday : null,
       mapping: detectColumns(headers),
     }
   })
@@ -81,10 +83,18 @@ export function tableToDoc(tables: SheetTable[], planName: string): ParsedDoc {
     const effective: Partial<Record<FieldKey, number>> =
       mapping.name === undefined ? { name: 0, scheme: 1, rest: 2, cues: 3, sub1: 4 } : mapping
 
+    const nameWeekday = parseWeekday(table.sheetName)
+    const nameOutOfRange = isOutOfRangeWeekday(nameWeekday) ? table.sheetName : null
     let currentWeekday: number | null = table.weekdayFromName
     let currentTag = ''
     let lastWeekdayCell = ''
     let lastTagCell = ''
+    /** 当前行是否属于一个超出 7 天的星期（周八/九/十） */
+    let outOfRangeLabel: string | null = nameOutOfRange && effective.weekday === undefined ? nameOutOfRange : null
+    let sawOutOfRange = Boolean(outOfRangeLabel)
+    const warnOnce = (msg: string) => {
+      if (!warnings.includes(msg)) warnings.push(msg)
+    }
 
     table.rows.forEach((row) => {
       const cells = row.map((c) => normalizeText(c))
@@ -95,11 +105,23 @@ export function tableToDoc(tables: SheetTable[], planName: string): ParsedDoc {
         const cell = cells[effective.weekday]
         if (cell) {
           const wd = parseWeekday(cell)
-          if (wd) {
+          if (isOutOfRangeWeekday(wd)) {
+            currentWeekday = null
+            outOfRangeLabel = cell
+            lastWeekdayCell = cell
+          } else if (wd) {
             currentWeekday = wd
+            outOfRangeLabel = null
             lastWeekdayCell = cell
           }
         }
+      }
+
+      // 周八/九/十：明确提示并跳过，不能静默合并到上一天或周一
+      if (outOfRangeLabel) {
+        sawOutOfRange = true
+        warnOnce(`「${outOfRangeLabel}」超出每周 7 天（周一~周日），对应内容已忽略`)
+        return
       }
 
       // 独立标签行：首列是 热身/训练/拉伸，其余列空
@@ -123,7 +145,7 @@ export function tableToDoc(tables: SheetTable[], planName: string): ParsedDoc {
       day.rows.push(...rows)
     })
 
-    if (currentWeekday === null && table.rows.length > 0) {
+    if (currentWeekday === null && !nameOutOfRange && !sawOutOfRange && table.rows.length > 0) {
       warnings.push(`「${table.sheetName}」没有星期信息，已归入周一`)
     }
   })

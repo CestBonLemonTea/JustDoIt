@@ -187,6 +187,7 @@ export function sanitizeSession(raw: unknown): Session | null {
       : [],
     runtime: null,
     ...(raw.solo === true ? { solo: true as const } : {}),
+    ...(raw.custom === true ? { custom: true as const } : {}),
   }
 }
 

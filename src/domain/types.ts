@@ -298,6 +298,8 @@ export interface Session {
   runtime: unknown | null
   /** 单练：只练了某一个动作，不参与「当天进度」的计算 */
   solo?: boolean
+  /** 自定义计时：临时练一个表外动作，不属于任何方案日，同样不参与当天进度 */
+  custom?: boolean
 }
 
 export interface PlanBackup {

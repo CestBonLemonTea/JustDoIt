@@ -1,9 +1,9 @@
 import React, { useState } from 'react'
 import { Modal, Ring, TagChip } from '../../ui/components'
 import { useApp } from '../../data/store'
-import type { DayPlan } from '../../domain/types'
+import type { DayPlan, Session } from '../../domain/types'
 import { TAG_META, WEEKDAY_LABEL, dayStatus, trainModeOf } from '../../domain/types'
-import { formatDateCN, weekKeyOf, trainingWeekdayOf } from '../../domain/week'
+import { formatDateCN, weekKeyOf, trainingWeekdayOf, trainingDayKey } from '../../domain/week'
 import { latestSessionFor, progressOfSession, tagDistribution, totalSetsOfDay } from '../../domain/progress'
 import { isTrainingNow } from '../../domain/session'
 
@@ -18,12 +18,16 @@ export function TodayPage({
   onImport,
   onSettings,
   onOpenWeek,
+  onCustom,
+  onResumeCustom,
 }: {
   onStart: (day: DayPlan) => void
   onPickDay: () => void
   onImport: () => void
   onSettings: () => void
   onOpenWeek: () => void
+  onCustom: () => void
+  onResumeCustom: (session: Session) => void
 }) {
   const { data, markDayOff, clearDayOff, dayOffFor } = useApp()
   const [offOpen, setOffOpen] = useState(false)
@@ -55,6 +59,20 @@ export function TodayPage({
     (x) => isTrainingNow(x) && x.weekKey === weekKey && x.dayPlanId !== (day?.id ?? '') && aliveIds.has(x.dayPlanId),
   )
 
+  // 今天还没结束的自定义计时：临时会话不进 plan 的天，单独给个「继续」入口
+  const todayKey = trainingDayKey(now, resetHour)
+  const activeCustom = data.sessions.find(
+    (x) => x.custom === true && isTrainingNow(x) && trainingDayKey(x.startedAt, resetHour) === todayKey,
+  )
+  const customBanner = activeCustom ? (
+    <div className="stretch-banner is-custom">
+      <div>⏱ 自定义计时进行中 · {activeCustom.snapshot.dayTitle}</div>
+      <button className="banner-btn" onClick={() => onResumeCustom(activeCustom)}>
+        继续
+      </button>
+    </div>
+  ) : null
+
   const percent = progress.totalSets > 0 ? progress.percent : 0
   // 真正的休息日：没有这一天，或者被明确标成休息日
   const status = dayStatus(day)
@@ -71,9 +89,14 @@ export function TodayPage({
           </div>
           <h1>{day?.title || WEEKDAY_LABEL[weekday as 1]}</h1>
         </div>
-        <button className="icon-btn" onClick={onSettings} aria-label="设置">
-          ⚙
-        </button>
+        <div className="topbar-actions">
+          <button className="icon-btn" onClick={onCustom} aria-label="自定义计时">
+            ⏱
+          </button>
+          <button className="icon-btn" onClick={onSettings} aria-label="设置">
+            ⚙
+          </button>
+        </div>
       </div>
 
       {!hasAnyExercise ? (
@@ -91,6 +114,9 @@ export function TodayPage({
           <button className="btn ghost" onClick={onOpenWeek}>
             查看周计划
           </button>
+          <button className="link-btn" onClick={onCustom}>
+            ⏱ 自定义计时 · 临时练一个动作 ›
+          </button>
         </div>
       ) : isRest ? (
         <>
@@ -101,6 +127,7 @@ export function TodayPage({
             </div>
             <div className="today-sets">恢复也是训练的一部分</div>
           </div>
+          {customBanner}
           {day && day.exercises.length > 0 && (
             <button className="btn secondary" style={{ marginBottom: 10 }} onClick={() => onStart(day)}>
               今天还是练一下（{day.exercises.length} 个动作）
@@ -108,6 +135,9 @@ export function TodayPage({
           )}
           <button className="link-btn" onClick={onPickDay}>
             今天不练这个？换一天练 ›
+          </button>
+          <button className="link-btn" onClick={onCustom}>
+            ⏱ 自定义计时 · 临时练一个动作 ›
           </button>
 
           <div className="today-footer">
@@ -130,6 +160,9 @@ export function TodayPage({
           </button>
           <button className="link-btn" onClick={onPickDay}>
             今天不练这个？换一天练 ›
+          </button>
+          <button className="link-btn" onClick={onCustom}>
+            ⏱ 自定义计时 · 临时练一个动作 ›
           </button>
 
           <div className="today-footer">
@@ -168,6 +201,8 @@ export function TodayPage({
             </div>
           )}
 
+          {customBanner}
+
           {off && (
             <div className="stretch-banner is-off">
               <div>🌙 今天已记作临时休息</div>
@@ -179,6 +214,9 @@ export function TodayPage({
 
           <button className="link-btn" onClick={onPickDay}>
             今天不练这个？换一天练 ›
+          </button>
+          <button className="link-btn" onClick={onCustom}>
+            ⏱ 自定义计时 · 临时练一个动作 ›
           </button>
 
           {!off && (
