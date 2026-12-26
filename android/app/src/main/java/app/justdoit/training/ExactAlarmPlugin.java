@@ -110,6 +110,22 @@ public class ExactAlarmPlugin extends Plugin {
     }
 
     /**
+     * 只收掉通知栏里的 1001，不动 AlarmManager 里可能还排着的闹钟。
+     * 用户已经处理完到点提醒（继续训练 / 退出训练）后，把那条旧通知清掉，
+     * 避免通知栏一直挂着「休息结束」。
+     */
+    @PluginMethod
+    public void dismissNotification(PluginCall call) {
+        try {
+            NotificationManager nm = (NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(AlarmReceiver.NOTIFICATION_ID);
+        } catch (Exception e) {
+            // 取消失败不影响任何功能
+        }
+        call.resolve();
+    }
+
+    /**
      * 通知栏里还有没有这条提醒？
      *
      * 注意这是「是否已投递」，不是「是否还在闹钟队列」—— AlarmManager 没有查询接口。

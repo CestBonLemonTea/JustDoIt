@@ -57,6 +57,7 @@ import {
   postCountdownNow,
   isCountdownPending,
   wasCountdownDelivered,
+  dismissDeliveredCountdown,
 } from '../../platform/notify'
 import { speakLoud, prewarmLoud, stopTts, isTtsSpeaking, onTtsSpeakingChange } from '../../platform/tts'
 import { subscribeVoice, startVoiceListening, stopVoiceListening, setKeyCapture } from '../../platform/voiceCommand'
@@ -266,7 +267,8 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
      * 后台时会把刚要弹的通知撤掉（表现：有铃声、没通知）。
      * 现在改成「提前 1.2 秒撤」（见下面的 notifyPlan effect），这里只记录。
      */
-    pushTrace('phase', `${prev} → ${state.phase}`)
+    // 挂载/设置变化时 prev === 当前阶段，不必记一条「SET_READY → SET_READY」的噪音
+    if (prev !== state.phase) pushTrace('phase', `${prev} → ${state.phase}`)
     /**
      * 补响保护：后台被冻结时，回到前台的那一刻才补跑 tick，会直接跳到「时间到」。
      * 如果这时已经过去好几秒，铃声再响就是「一打开 App 就吵」，所以要判断是否还新鲜。
@@ -349,6 +351,16 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   }, [state.phase, settings.vibrateOnTimeUp, settings.soundOn, settings.soundStyle])
 
   useEffect(() => () => haptics.stop(), [])
+
+  /**
+   * 到点提醒（动作时间到 / 休息结束）已经被用户处理掉、进入下一阶段后，
+   * 把通知栏里那条已经响过的通知收掉；停在 REST_ALARM / SET_TIMEUP 时不收
+   * （回前台看到通知还在，避免「响过又消失」）。
+   */
+  useEffect(() => {
+    if (state.phase === 'REST_ALARM' || state.phase === 'SET_TIMEUP') return
+    void dismissDeliveredCountdown()
+  }, [state.phase])
 
   /* 持久化：状态变化就写回，保证中断可恢复（5.5） */
   useEffect(() => {
@@ -810,6 +822,9 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
      */
     if (!keepNotifyOnLeave(stateRef.current.phase, finished, opts?.silent)) {
       void cancelIfPending(opts?.silent ? '退出训练（用户选择不提醒）' : '退出训练')
+    } else {
+      // 休息中退出：待发的通知保留；但已经响过的那条（通知栏还挂着）退出时顺手收掉
+      void dismissDeliveredCountdown()
     }
     onExit(finished)
   }

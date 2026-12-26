@@ -577,6 +577,24 @@ export async function countdownNotificationShown(): Promise<boolean | null> {
 }
 
 /**
+ * 收掉通知栏里已经响过的倒计时通知（1001），不动还没触发的闹钟。
+ * 用在用户已经处理完到点提醒（进入下一组 / 退出训练）之后，避免旧通知一直挂着。
+ */
+export async function dismissDeliveredCountdown(): Promise<void> {
+  if (!isNative()) return
+  const d = await countdownDelivery()
+  if (!d || !d.shown) return
+  const wrapped = await getExactAlarm()
+  if (!wrapped) return
+  try {
+    await raceTimeout(wrapped.P.dismissNotification(), 800, null)
+    pushTrace('dismiss', `id=${NOTIFY_ID} 已收起到点通知（用户已处理）`)
+  } catch {
+    /* noop */
+  }
+}
+
+/**
  * 这次到点（at）的系统通知是否已经投递过 —— 哪怕用户已经点开/划掉。
  * 用来避免「通知刚响过，用户点进来 App 又补响一遍」。
  */
