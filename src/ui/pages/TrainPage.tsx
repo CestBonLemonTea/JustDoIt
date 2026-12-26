@@ -56,6 +56,7 @@ import {
   pushTrace,
   postCountdownNow,
   isCountdownPending,
+  wasCountdownDelivered,
 } from '../../platform/notify'
 import { speakLoud, prewarmLoud, stopTts, isTtsSpeaking, onTtsSpeakingChange } from '../../platform/tts'
 import { subscribeVoice, startVoiceListening, stopVoiceListening, setKeyCapture } from '../../platform/voiceCommand'
@@ -303,8 +304,17 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
       if (!fresh(state.timeUpAt)) {
         pushTrace('skip', `SET_TIMEUP 已过期 ${Date.now() - (state.timeUpAt ?? 0)}ms，不补响`)
       } else if (appActiveRef.current) {
-        if (settings.vibrateOnTimeUp) haptics.startContinuous()
-        if (settings.soundOn) playAlarm(settings.soundStyle, 3)
+        // 通知可能刚响过（用户点通知进来的）：查一下投递时间，响过就别在 App 内再响一遍
+        const dueAt = state.timeUpAt ?? 0
+        void wasCountdownDelivered(dueAt).then((delivered) => {
+          if (stateRef.current.phase !== 'SET_TIMEUP') return
+          if (delivered) {
+            pushTrace('alarm', '通知已响过，App 内不重复响（动作时间到）')
+            return
+          }
+          if (settings.vibrateOnTimeUp) haptics.startContinuous()
+          if (settings.soundOn) playAlarm(settings.soundStyle, 3)
+        })
       } else if (cur) {
         // 后台：只发通知，声音和震动都由通知负责，避免双份
         pushNow('动作时间到', `「${name}」${setLabel}完成，该休息了`)
@@ -316,8 +326,16 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
       if (!fresh(state.restEndAt)) {
         pushTrace('skip', `REST_ALARM 已过期 ${Date.now() - (state.restEndAt ?? 0)}ms，不补响`)
       } else if (appActiveRef.current) {
-        haptics.alarmPattern()
-        if (settings.soundOn) playAlarm(settings.soundStyle, 2)
+        const dueAt = state.restEndAt ?? 0
+        void wasCountdownDelivered(dueAt).then((delivered) => {
+          if (stateRef.current.phase !== 'REST_ALARM') return
+          if (delivered) {
+            pushTrace('alarm', '通知已响过，App 内不重复响（休息结束）')
+            return
+          }
+          haptics.alarmPattern()
+          if (settings.soundOn) playAlarm(settings.soundStyle, 2)
+        })
       } else if (cur) {
         pushNow('休息结束', `该练「${name}」${setLabel}了`)
       } else {

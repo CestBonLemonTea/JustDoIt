@@ -9,6 +9,14 @@ APK 命名规则：`JustDoIt-debug_v<版本>.apk`（`npm run apk` 自动生成�
 
 ---
 
+## v1.17.5 — 2026-12-27
+
+**修复 · 通知日志里「已点开/划掉」被误判为未投递；回前台不再重复响铃**
+- 原生 `AlarmReceiver` 记录最近一次通知投递时间（SharedPreferences），`ExactAlarm.isShown` 一并返回 `lastPostedAt`
+- `cancelIfPending` / `isCountdownPending` 区分「已投递但被点开/划掉」与「还在队列」：前者不再误判为未投递、不再多调一次 cancel，日志明确写出「已投递，已点开/划掉」
+- 回到前台补到点时先查该到点时刻的系统通知是否已经响过：响过则不再播 App 内铃声/震动，避免「通知响一声、点进来又响一声」
+- 自检面板「待发通知」标注为 LocalNotifications 队列（原生精确闹钟不在其中）
+
 ## v1.17.4 — 2026-12-27
 
 **优化 · 二次确认统一开关；后台 / 息屏 / 来电保活加固；返回键改为退出确认弹窗**

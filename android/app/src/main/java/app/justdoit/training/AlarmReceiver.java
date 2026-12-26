@@ -81,6 +81,13 @@ public class AlarmReceiver extends BroadcastReceiver {
 
         try {
             nm.notify(NOTIFICATION_ID, builder.build());
+            // 记下最近一次投递时间：通知被点开/划掉后 isShown 就查不到了，
+            // JS 靠这个时间判断「这次到点到底响没响过」，避免回前台又补响一遍
+            ctx.getApplicationContext()
+                    .getSharedPreferences("jdo_alarm", Context.MODE_PRIVATE)
+                    .edit()
+                    .putLong("lastPostedAt", System.currentTimeMillis())
+                    .apply();
         } catch (SecurityException e) {
             // 通知权限被撤销时会抛这个，静默失败即可
         }

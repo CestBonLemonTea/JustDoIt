@@ -119,6 +119,7 @@ public class ExactAlarmPlugin extends Plugin {
     @PluginMethod
     public void isShown(PluginCall call) {
         boolean shown = false;
+        long lastPostedAt = 0L;
         try {
             NotificationManager nm = (NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -129,12 +130,18 @@ public class ExactAlarmPlugin extends Plugin {
                     }
                 }
             }
+            lastPostedAt = getContext()
+                    .getApplicationContext()
+                    .getSharedPreferences("jdo_alarm", Context.MODE_PRIVATE)
+                    .getLong("lastPostedAt", 0L);
         } catch (Exception e) {
             // 查询失败当作「没显示」，宁可多发一条也别漏
             shown = false;
         }
         JSObject ret = new JSObject();
         ret.put("shown", shown);
+        // 最近一次投递时间（毫秒）：即使通知已被点开/划掉也能知道响过
+        ret.put("lastPostedAt", lastPostedAt);
         call.resolve(ret);
     }
 }

@@ -547,21 +547,45 @@ export async function postCountdownNow(
   }
 }
 
-/**
- * 通知栏里是否已经有倒计时通知（id=1001）。AlarmManager 没有「是否还在队列」的查询接口，
- * 原生通道只能用它反推：已弹出 = 不用补发 / 不用撤；没弹出 = 还在等或没排上。
- * 无法检测（Web / 测试 / 插件不可用）返回 null。
- */
-export async function countdownNotificationShown(): Promise<boolean | null> {
+export interface CountdownDelivery {
+  /** 通知栏里是否还留着 1001 */
+  shown: boolean
+  /** 最近一次投递时间（ms）：通知被点开/划掉后 shown 会变 false，但这里还留着 */
+  lastPostedAt: number
+}
+
+/** 倒计时通知的投递状态；无法检测（Web / 测试 / 插件不可用）返回 null */
+export async function countdownDelivery(): Promise<CountdownDelivery | null> {
   const wrapped = await getExactAlarm()
   if (!wrapped) return null
   try {
-    const r = await raceTimeout<{ shown?: boolean } | null>(wrapped.P.isShown(), 900, null)
+    const r = await raceTimeout<{ shown?: boolean; lastPostedAt?: number } | null>(wrapped.P.isShown(), 900, null)
     if (r === null) return null
-    return r.shown === true
+    return {
+      shown: r.shown === true,
+      lastPostedAt: typeof r.lastPostedAt === 'number' ? r.lastPostedAt : 0,
+    }
   } catch {
     return null
   }
+}
+
+/** 通知栏里是否已经有倒计时通知（id=1001）；无法检测返回 null */
+export async function countdownNotificationShown(): Promise<boolean | null> {
+  const d = await countdownDelivery()
+  return d ? d.shown : null
+}
+
+/**
+ * 这次到点（at）的系统通知是否已经投递过 —— 哪怕用户已经点开/划掉。
+ * 用来避免「通知刚响过，用户点进来 App 又补响一遍」。
+ */
+export async function wasCountdownDelivered(at: number): Promise<boolean> {
+  if (!at) return false
+  const d = await countdownDelivery()
+  if (!d) return false
+  // 允许 1.5s 误差（系统闹钟与 JS 记录的时间戳不完全一致）
+  return d.lastPostedAt > 0 && d.lastPostedAt >= at - 1500
 }
 
 /**
@@ -573,8 +597,13 @@ export async function countdownNotificationShown(): Promise<boolean | null> {
 export async function isCountdownPending(): Promise<boolean> {
   if (!isNative()) return false
   if (countdownVia !== 'ln') {
-    const shown = await countdownNotificationShown()
-    if (shown !== null) return !shown
+    const d = await countdownDelivery()
+    if (d !== null) {
+      if (d.shown) return false
+      // 通知已经投递过、只是被点开/划掉了：也算「已响过」，别再当成还在队列里去补发或撤销
+      if (lastScheduledAt > 0 && d.lastPostedAt >= lastScheduledAt - 1500) return false
+      return true
+    }
   }
   try {
     const { LN } = await getLN()
@@ -601,7 +630,9 @@ export async function cancelIfPending(why = ''): Promise<void> {
   try {
     if (!(await isCountdownPending())) {
       // 已经弹出来了，别删 —— 用户拿起手机一看通知没了更困惑
-      pushTrace('cancel', `id=${NOTIFY_ID} 跳过（已投递，留在通知栏） ${why}`)
+      const d = countdownVia !== 'ln' ? await countdownDelivery() : null
+      const how = d && !d.shown ? '已投递，已点开/划掉' : '已投递，留在通知栏'
+      pushTrace('cancel', `id=${NOTIFY_ID} 跳过（${how}） ${why}`)
       return
     }
     await cancelById(NOTIFY_ID)
@@ -701,7 +732,7 @@ export async function diagnoseNotifications(): Promise<string> {
 
     const pending = await LN.getPending()
     const ids = pending.notifications.map((n: any) => n.id)
-    lines.push(`待发通知：${ids.length ? ids.join('、') : '无'}`)
+    lines.push(`待发通知（LocalNotifications 队列）：${ids.length ? ids.join('、') : '无'}`)
     lines.push(`最近排期：${lastScheduleLabel()}`)
     lines.push(`切后台事件：${backgroundSeenLabel()}`)
     lines.push('')
