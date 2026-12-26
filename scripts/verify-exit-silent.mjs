@@ -176,7 +176,25 @@ ok(/休息一下再拉伸/.test(t), '进入过渡休息页')
 
 await page.locator('.btn.secondary').filter({ hasText: '休息一下再拉伸' }).first().click()
 await page.waitForTimeout(500)
+// 选时间 → 确定 → 二级确认「确认休息 15 分钟？」→ 确认休息
 await page.locator('.rest-pick-item').first().click()
+await page.waitForTimeout(200)
+ok((await page.locator('.rest-pick-item.active').count()) === 1, '选中的休息档位高亮')
+await page.locator('.btn.primary').filter({ hasText: /^确定$/ }).first().click()
+await page.waitForTimeout(400)
+ok(/确认休息 15 分钟/.test(await body()), '点确定后弹出二级确认')
+const pre2 = await page.evaluate(() => window.__calls ?? [])
+ok(!pre2.some((c) => c.op === 'schedule' && c.ids.includes(1002)), '二级确认前还没排拉伸提醒')
+await page.locator('.btn.secondary').filter({ hasText: '再选一下' }).first().click()
+await page.waitForTimeout(400)
+ok(
+  /休息多久/.test(await body()) && (await page.locator('.rest-pick-item.active').count()) === 1,
+  '「再选一下」回到时间选择且保留选中',
+)
+await page.locator('.btn.primary').filter({ hasText: /^确定$/ }).first().click()
+await page.waitForTimeout(400)
+ok(/确认休息 15 分钟/.test(await body()), '再次确定仍进入二级确认')
+await page.locator('.btn.primary').filter({ hasText: '确认休息' }).first().click()
 await page.waitForTimeout(1200)
 const calls2 = await page.evaluate(() => window.__calls ?? [])
 log(`  通知调用: ${JSON.stringify(calls2)}`)

@@ -248,7 +248,8 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
             <div>
               <div className="label">次要文字亮度</div>
               <div className="desc">
-                调亮「当前方案」、日期范围、底部提示与链接这类弱化小字，并加一层暗影；底图较花时往右拉更清楚（0 = 默认）
+                统一调亮整个应用里的弱化小字并加暗影：顶栏副标题、日期范围、底部提示与链接、训练页的「已完成 X
+                组 / 跳过 X 组」、休息与结果说明、设置描述等；底图较花时往右拉更清楚（0 = 原色，默认 50）
               </div>
             </div>
           </div>

@@ -116,10 +116,19 @@ const subColor = () =>
   page.evaluate(() => getComputedStyle(document.querySelector('.topbar .sub')).color)
 const subShadow = () =>
   page.evaluate(() => getComputedStyle(document.querySelector('.topbar .sub')).textShadow)
+const styleOf = (sel) =>
+  page.evaluate((s) => {
+    const el = document.querySelector(s)
+    if (!el) return null
+    const cs = getComputedStyle(el)
+    return { color: cs.color, shadow: cs.textShadow }
+  }, sel)
 
-ok((await cssVar('--muted')) === '#8e8e99', '默认 --muted 为原始颜色 #8e8e99')
-ok((await cssVar('--muted-2')) === '#61616c', '默认 --muted-2 为原始颜色 #61616c')
-ok((await cssVar('--muted-shadow')) === 'none', '默认不叠加文字暗影')
+// 默认 50：开箱就比原色亮一档，并带暗影
+ok((await cssVar('--muted')) === '#adadb5', '默认 --muted 为调亮一档的 #adadb5')
+ok((await cssVar('--muted-2')) === '#94949c', '默认 --muted-2 为调亮一档的 #94949c')
+ok((await cssVar('--muted-shadow')) !== 'none', '默认启用文字暗影')
+ok((await subShadow()) !== 'none', '今日页顶栏副标题默认就带暗影（暗影靠继承覆盖全应用）')
 
 await page.locator('.tabbar button').filter({ hasText: '设置' }).first().click()
 await page.waitForTimeout(500)
@@ -130,16 +139,21 @@ ok(/个性化/.test(t) && /次要文字亮度/.test(t), '个性化页有「次�
 
 const rangeSel = 'input[type=range][aria-label="次要文字亮度"]'
 ok((await page.locator(rangeSel).count()) === 1, '滑杆可访问名称为「次要文字亮度」')
-ok((await page.locator(rangeSel).inputValue()) === '0', '默认值为 0')
+ok((await page.locator(rangeSel).inputValue()) === '50', '默认值为 50')
 
-const noteBefore = await page.evaluate(() => {
-  const el = document.querySelector('.preview-note')
-  const cs = getComputedStyle(el)
-  return { color: cs.color, shadow: cs.textShadow }
-})
-ok(noteBefore.color === 'rgb(97, 97, 108)', '预览里的弱化小字默认使用 --muted-2')
-ok(noteBefore.shadow === 'none', '预览弱化小字默认没有暗影')
+const noteBefore = await styleOf('.preview-note')
+ok(noteBefore.color === 'rgb(148, 148, 156)', '预览里的弱化小字默认使用调亮后的 --muted-2')
+ok(noteBefore.shadow !== 'none', '预览弱化小字默认带暗影')
 
+// 调到 0 = 完全回到原色、关闭暗影
+await setRange(rangeSel, 0)
+ok((await cssVar('--muted')) === '#8e8e99', '调到 0 时 --muted 回到原色 #8e8e99')
+ok((await cssVar('--muted-2')) === '#61616c', '调到 0 时 --muted-2 回到原色 #61616c')
+ok((await cssVar('--muted-shadow')) === 'none', '调到 0 时关闭文字暗影')
+const noteZero = await styleOf('.preview-note')
+ok(noteZero.color === 'rgb(97, 97, 108)' && noteZero.shadow === 'none', '调到 0 时预览回到原色且无暗影')
+
+// 调到 70：变亮 + 暗影
 await setRange(rangeSel, 70)
 const muted70 = await cssVar('--muted')
 const muted270 = await cssVar('--muted-2')
@@ -147,11 +161,7 @@ log(`  调到 70 后: --muted=${muted70} --muted-2=${muted270}`)
 ok(muted70 !== '#8e8e99' && muted70.startsWith('#'), '调高后 --muted 变亮')
 ok(muted270 !== '#61616c' && muted270.startsWith('#'), '调高后 --muted-2 变亮')
 ok(/rgba\(0, 0, 0, 0\.9\)/.test(await cssVar('--muted-shadow')), '调高后启用文字暗影')
-const noteAfter = await page.evaluate(() => {
-  const el = document.querySelector('.preview-note')
-  const cs = getComputedStyle(el)
-  return { color: cs.color, shadow: cs.textShadow }
-})
+const noteAfter = await styleOf('.preview-note')
 ok(noteAfter.color === hexToRgb(muted270), '预览弱化小字实时跟随变亮')
 ok(noteAfter.shadow !== 'none', '预览弱化小字实时叠上暗影')
 
@@ -167,31 +177,43 @@ await page.waitForTimeout(500)
 await page.locator('.tabbar button').filter({ hasText: '周计划' }).first().click()
 await page.waitForTimeout(600)
 const weekSub = await subColor()
-const weekPeriod = await page.evaluate(() => {
-  const el = document.querySelector('.week-period')
-  const cs = getComputedStyle(el)
-  return { color: cs.color, shadow: cs.textShadow }
-})
+const weekPeriod = await styleOf('.week-period')
 ok(weekSub === hexToRgb(muted70), '周计划页「当前方案」跟随 --muted 变亮')
 ok(weekPeriod.color === hexToRgb(muted270), '周计划页日期范围跟随 --muted-2 变亮')
 ok(weekPeriod.shadow !== 'none', '周计划页日期范围带暗影，底图上更清楚')
 await page.screenshot({ path: 'C:/Users/YJC/AppData/Local/Temp/readability-1-week.png' })
 
+// 今日页底部链接（图 2 的红框文案）
+await page.locator('.tabbar button').filter({ hasText: '今日' }).first().click()
+await page.waitForTimeout(600)
+const link = await styleOf('button.link-btn')
+ok(link.color === hexToRgb(muted270) && link.shadow !== 'none', '今日页底部链接（换一天练 / 自定义计时）跟随变亮并带暗影')
+await page.screenshot({ path: 'C:/Users/YJC/AppData/Local/Temp/readability-2-today.png' })
+
+// 训练页：用户点名的「已完成 X 组 / 跳过 X 组」以及顶栏进度小字、目标单位等也要跟着变
+await page.locator('.btn.primary').filter({ hasText: '开始训练' }).first().click()
+await page.waitForTimeout(800)
+ok(/第 1 \/ 2 组/.test(await body()), '进入训练页')
+const headSub = await styleOf('.head-sub')
+const exSub = await styleOf('.ex-sub')
+const exUnit = await styleOf('.ex-target .unit')
+ok(/已完成 0 \/ 2 组/.test(await page.locator('.head-sub').innerText()), '顶栏显示「已完成 0 / 2 组」')
+ok(/已完成 0 组 · 跳过 0 组/.test(await page.locator('.ex-sub').innerText()), '动作下方显示「已完成 0 组 · 跳过 0 组」')
+ok(headSub.color === hexToRgb(muted70) && headSub.shadow !== 'none', '训练页顶栏「已完成 X 组」跟随变亮并带暗影')
+ok(exSub.color === hexToRgb(muted270) && exSub.shadow !== 'none', '训练页「已完成 X 组 · 跳过 X 组」跟随变亮并带暗影')
+ok(exUnit.color === hexToRgb(muted70) && exUnit.shadow !== 'none', '训练页目标单位等弱化文字同样带暗影')
+await page.screenshot({ path: 'C:/Users/YJC/AppData/Local/Temp/readability-3-train.png' })
+// 退出训练，回到今日
+await page.locator('button[aria-label="退出"]').click()
+await page.waitForTimeout(500)
+await page.locator('.modal-actions button').filter({ hasText: '结束训练' }).first().click()
+await page.waitForTimeout(800)
+
 // 刷新后依然生效
 await page.reload({ waitUntil: 'networkidle' })
 await page.waitForTimeout(1100)
 ok((await cssVar('--muted')) === muted70 && (await cssVar('--muted-shadow')) !== 'none', '刷新后亮度设置仍生效')
-
-// 今日页底部链接（图 2 的红框文案）
-await page.locator('.tabbar button').filter({ hasText: '今日' }).first().click()
-await page.waitForTimeout(600)
-const link = await page.evaluate(() => {
-  const el = document.querySelector('button.link-btn')
-  const cs = getComputedStyle(el)
-  return { color: cs.color, shadow: cs.textShadow }
-})
-ok(link.color === hexToRgb(muted270) && link.shadow !== 'none', '今日页底部链接（换一天练 / 自定义计时）跟随变亮并带暗影')
-await page.screenshot({ path: 'C:/Users/YJC/AppData/Local/Temp/readability-2-today.png' })
+ok((await subShadow()) !== 'none', '刷新后暗影仍覆盖今日页小字')
 
 // 调回 0 复原
 await page.locator('.tabbar button').filter({ hasText: '设置' }).first().click()
@@ -297,7 +319,10 @@ ok(
   list.filter((x) => x.custom).every((x) => x.status !== 'active') && list.some((x) => x.day === '进行中保留'),
   '进行中的会话结束后作为历史保留（状态不再 active）',
 )
-ok(!list.some((x) => !x.custom), '没有把自定义计时写成普通训练记录')
+ok(
+  list.filter((x) => !x.custom).every((x) => x.day !== '历史一' && x.day !== '进行中保留'),
+  '没有把自定义计时写成普通训练记录',
+)
 
 log(`\n页面报错: ${errors.length ? errors.slice(0, 3).join(' | ') : '无'}`)
 ok(errors.length === 0, '无页面报错')

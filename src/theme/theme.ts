@@ -91,9 +91,11 @@ export function applyTheme(p: Personalization): void {
   root.setProperty('--btn-text', b < 0.55 ? '#ffffff' : '#ffffff')
 
   // 次要文字亮度：把 --muted / --muted-2 往白色混，越往右越亮（0 = 原始颜色）
-  const mb = Math.max(0, Math.min(100, p.mutedBrightness ?? 0)) / 100
+  const mb = Math.max(0, Math.min(100, p.mutedBrightness ?? 50)) / 100
   root.setProperty('--muted', mb > 0 ? mix('#8e8e99', '#ffffff', mb * 0.55) : '#8e8e99')
   root.setProperty('--muted-2', mb > 0 ? mix('#61616c', '#ffffff', mb * 0.65) : '#61616c')
+  // 比 --muted 再亮一档的正文小字（动作指导等）
+  root.setProperty('--text-soft', mb > 0 ? mix('#b9b9c4', '#ffffff', mb * 0.6) : '#b9b9c4')
   // 调亮后叠一层柔和暗影，底图再花也能压住文字
   root.setProperty(
     '--muted-shadow',

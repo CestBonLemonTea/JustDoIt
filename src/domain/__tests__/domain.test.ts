@@ -577,8 +577,9 @@ describe('数据消毒（异常数据兜底）', () => {
     expect(s.leadInSec).toBe(3)
     expect(s.personalization.bgOpacity).toBe(100)
     expect(s.personalization.mutedBrightness).toBe(100)
-    // 老数据没有这个字段时回到默认（0 = 原来的颜色）
-    expect(sanitizeSettings({}).personalization.mutedBrightness).toBe(0)
+    // 老数据没有这个字段时用新默认（50，比原色亮一档）；显式设为 0 的保持原色
+    expect(sanitizeSettings({}).personalization.mutedBrightness).toBe(50)
+    expect(sanitizeSettings({ personalization: { mutedBrightness: 0 } }).personalization.mutedBrightness).toBe(0)
   })
 })
 

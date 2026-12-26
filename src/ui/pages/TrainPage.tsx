@@ -167,7 +167,13 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   /** 误触保护：开了设置里的二次确认后，「跳过本组」「换边」先弹确认 */
   const [riskyConfirm, setRiskyConfirm] = useState<'skip-set' | 'switch-side' | null>(null)
   const [restPicker, setRestPicker] = useState(false)
-  const [customMin, setCustomMin] = useState('25')
+  /** 二级确认：在「休息多久？」里点确定后，再确认一次才真正退出排提醒 */
+  const [restConfirm, setRestConfirm] = useState<number | null>(null)
+  const [restMin, setRestMin] = useState('20')
+  const restPickerNum = Number(restMin)
+  const restPickerValid =
+    restMin.trim() !== '' && Number.isFinite(restPickerNum) && restPickerNum >= 1 && restPickerNum <= 180
+  const restPickerMinutes = Math.max(1, Math.min(180, Math.round(restPickerNum || 20)))
   const lastDoneAt = useRef(0)
   const stateRef = useRef(state)
   stateRef.current = state
@@ -832,7 +838,8 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // 浮层打开时全部交给浮层：Esc 由 Modal 自己关，别在这里又弹一个退出确认
-      if (sheetOpen || listOpen || exitConfirm || skipExConfirm || riskyConfirm || restPicker) return
+      if (sheetOpen || listOpen || exitConfirm || skipExConfirm || riskyConfirm || restPicker || restConfirm !== null)
+        return
       const el = document.activeElement as HTMLElement | null
       if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable)) return
 
@@ -864,7 +871,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [sheetOpen, listOpen, exitConfirm, skipExConfirm, riskyConfirm, restPicker, onBegin, onComplete])
+  }, [sheetOpen, listOpen, exitConfirm, skipExConfirm, riskyConfirm, restPicker, restConfirm, onBegin, onComplete])
 
   /* 浮层统一挂在最外层：阶段切换（比如休息到点）时弹窗不会被卸载 */
   const overlays = (
@@ -964,7 +971,12 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
         <div className="body">到点会弹通知提醒你回来拉伸</div>
         <div className="rest-pick">
           {[15, 20, 30].map((m) => (
-            <button key={m} className="rest-pick-item" onClick={() => startStretchRest(m)}>
+            <button
+              key={m}
+              className={`rest-pick-item ${restMin === String(m) ? 'active' : ''}`}
+              aria-pressed={restMin === String(m)}
+              onClick={() => setRestMin(String(m))}
+            >
               <span className="rp-num">{m}</span>
               <span className="rp-unit">分钟</span>
             </button>
@@ -975,15 +987,23 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
             type="number"
             min={1}
             max={180}
-            value={customMin}
-            onChange={(e) => setCustomMin(e.target.value)}
+            value={restMin}
+            onChange={(e) => setRestMin(e.target.value)}
             aria-label="自定义分钟数"
           />
           <span className="unit">分钟</span>
-          <button className="btn secondary" onClick={() => startStretchRest(Number(customMin) || 25)}>
-            开始休息
-          </button>
         </div>
+        <button
+          className="btn primary"
+          style={{ marginTop: 12 }}
+          disabled={!restPickerValid}
+          onClick={() => {
+            setRestPicker(false)
+            setRestConfirm(restPickerMinutes)
+          }}
+        >
+          确定
+        </button>
         <div className="modal-foot">
           <button
             className="link-quiet"
@@ -995,6 +1015,42 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
             }}
           >
             直接退出，不提醒
+          </button>
+        </div>
+      </Modal>
+
+      <Modal
+        open={restConfirm !== null}
+        title={`确认休息 ${restConfirm ?? ''} 分钟？`}
+        onClose={() => {
+          setRestConfirm(null)
+          setRestPicker(true)
+        }}
+      >
+        <div className="body">
+          将退出训练页，{restConfirm ?? ''} 分钟后弹通知提醒你回来拉伸。
+          {'\n'}
+          训练进度会保留，回来接着做拉伸即可。
+        </div>
+        <div className="modal-actions">
+          <button
+            className="btn secondary"
+            onClick={() => {
+              setRestConfirm(null)
+              setRestPicker(true)
+            }}
+          >
+            再选一下
+          </button>
+          <button
+            className="btn primary"
+            onClick={() => {
+              const m = restConfirm
+              setRestConfirm(null)
+              if (m !== null) startStretchRest(m)
+            }}
+          >
+            确认休息
           </button>
         </div>
       </Modal>

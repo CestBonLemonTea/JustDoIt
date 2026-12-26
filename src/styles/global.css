@@ -8,6 +8,7 @@
   --text: #f5f5f7;
   --muted: #8e8e99;
   --muted-2: #61616c;
+  --text-soft: #b9b9c4;
   --accent: #ff6a2b;
   --accent-2: #ff8a3d;
   --accent-soft: rgba(255, 106, 43, 0.14);
@@ -732,7 +733,7 @@ select:focus {
   padding: 12px 14px;
   font-size: 13.5px;
   line-height: 1.75;
-  color: #b9b9c4;
+  color: var(--text-soft);
   white-space: pre-wrap;
   margin-bottom: 12px;
 }
@@ -2739,6 +2740,13 @@ select:focus {
   background: var(--accent-soft);
   border-color: var(--accent-border, rgba(255, 106, 43, 0.4));
 }
+.rest-pick-item.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border, rgba(255, 106, 43, 0.5));
+}
+.rest-pick-item.active .rp-num {
+  color: var(--accent);
+}
 .rp-num {
   font-size: 22px;
   font-weight: 800;
@@ -3218,16 +3226,23 @@ select:focus {
   color: var(--muted);
 }
 
-/* 次要文字可读性：设置里调亮后（--muted-shadow 非 none）给弱化小字叠一层柔和暗影 */
-.topbar .sub,
-.week-period,
-.reset-tag,
-.link-btn,
-.hint,
-.day-percent,
-.today-sets,
-.section-title {
+/*
+ * 次要文字可读性：设置里调亮后（--muted-shadow 非 none），暗影靠继承覆盖整个应用的所有文字，
+ * 不只是首页那几处弱化小字 —— 训练页的「已完成 X 组」「跳过 X 组」、休息提示、结果统计、
+ * 弹窗说明、历史与设置页的小字都会一起生效。自带发光阴影的大字（开始 / 时间到）会覆盖掉它。
+ */
+.app {
   text-shadow: var(--muted-shadow, none);
+}
+/*
+ * 浏览器的 UA 样式给 button / input 等表单控件默认 text-shadow: none，
+ * 会把上面的继承截断（例如按钮里的「已完成 X 组」、底部链接按钮）。这里显式接回去。
+ */
+.app button,
+.app input,
+.app select,
+.app textarea {
+  text-shadow: inherit;
 }
 
 /* 自定义计时：最近用过标题行 + 清除按钮 */
@@ -3260,5 +3275,4 @@ select:focus {
   font-size: 11px;
   color: var(--muted-2);
   text-align: center;
-  text-shadow: var(--muted-shadow, none);
 }
