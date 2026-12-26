@@ -566,11 +566,19 @@ describe('数据消毒（异常数据兜底）', () => {
   })
 
   it('设置越界值被夹回合法范围', () => {
-    const s = sanitizeSettings({ weekResetHour: 99, transitionRestSec: 45, leadInSec: 7, personalization: { bgOpacity: 300 } })
+    const s = sanitizeSettings({
+      weekResetHour: 99,
+      transitionRestSec: 45,
+      leadInSec: 7,
+      personalization: { bgOpacity: 300, mutedBrightness: 250 },
+    })
     expect(s.weekResetHour).toBe(23)
     expect(s.transitionRestSec).toBe(60)
     expect(s.leadInSec).toBe(3)
     expect(s.personalization.bgOpacity).toBe(100)
+    expect(s.personalization.mutedBrightness).toBe(100)
+    // 老数据没有这个字段时回到默认（0 = 原来的颜色）
+    expect(sanitizeSettings({}).personalization.mutedBrightness).toBe(0)
   })
 })
 

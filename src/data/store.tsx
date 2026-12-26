@@ -78,6 +78,11 @@ interface AppContextValue {
   sweepStaleSessions: () => Promise<Session[] | null>
   /** 收尾进行中的自定义计时（开新训练前调用）：已开始的记为完成，没开始的丢弃，返回最新列表 */
   closeCustomSessions: () => Promise<Session[]>
+  /**
+   * 清除「最近用过」的自定义计时历史：删掉已结束/已放弃的自定义会话，
+   * 正在进行的保留（不打断计时），返回清除的条数。
+   */
+  clearCustomHistory: () => Promise<number>
   /** 导出全部结构化数据为 JSON 文件 */
   exportData: () => Promise<void>
   /** 导入备份：merge 追加 / replace 覆盖 */
@@ -354,6 +359,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setData(next)
     dataRef.current = next
     return sessions
+  }, [])
+
+  /**
+   * 清除自定义计时的历史记录（配置页「最近用过 → 清除」）。
+   * 只删已经结束/放弃的自定义会话；正在进行的那条留着，免得把正在跑的计时弄丢。
+   * 它本来就不在训练历史/统计里，所以这里只影响本机的「最近用过」列表。
+   */
+  const clearCustomHistory = useCallback(async (): Promise<number> => {
+    const cur = dataRef.current
+    const kept = cur.sessions.filter((s) => !(s.custom === true && s.status !== 'active'))
+    const removed = cur.sessions.length - kept.length
+    if (!removed) return 0
+    await storage.saveSessions(kept)
+    const next = { ...cur, sessions: kept }
+    setData(next)
+    dataRef.current = next
+    return removed
   }, [])
 
   const exportData = useCallback(async () => {
@@ -660,6 +682,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       recoverAsset,
       sweepStaleSessions,
       closeCustomSessions,
+      clearCustomHistory,
       exportData,
       importData,
       markDayOff,
@@ -693,6 +716,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       recoverAsset,
       sweepStaleSessions,
       closeCustomSessions,
+      clearCustomHistory,
       exportData,
       importData,
       markDayOff,

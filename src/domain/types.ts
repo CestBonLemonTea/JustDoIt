@@ -199,6 +199,11 @@ export interface Personalization {
   gifMode: boolean
   /** GIF 不透明度 30-100 */
   gifOpacity: number
+  /**
+   * 次要文字亮度 0-100（默认 0 = 原来的颜色）。
+   * 底图较花时，把「当前方案」、日期范围、底部提示与链接这类弱化小字调亮，更容易看清。
+   */
+  mutedBrightness: number
 }
 
 export const DEFAULT_PERSONALIZATION: Personalization = {
@@ -217,6 +222,7 @@ export const DEFAULT_PERSONALIZATION: Personalization = {
   buttonOpacity: 100,
   gifMode: false,
   gifOpacity: 100,
+  mutedBrightness: 0,
 }
 
 export const DEFAULT_SETTINGS: Settings = {

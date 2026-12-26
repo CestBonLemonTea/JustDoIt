@@ -3217,3 +3217,48 @@ select:focus {
   font-size: 11.5px;
   color: var(--muted);
 }
+
+/* 次要文字可读性：设置里调亮后（--muted-shadow 非 none）给弱化小字叠一层柔和暗影 */
+.topbar .sub,
+.week-period,
+.reset-tag,
+.link-btn,
+.hint,
+.day-percent,
+.today-sets,
+.section-title {
+  text-shadow: var(--muted-shadow, none);
+}
+
+/* 自定义计时：最近用过标题行 + 清除按钮 */
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 26px 0 10px;
+}
+.section-head .section-title {
+  margin: 0;
+}
+.section-clear {
+  flex: none;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+.section-clear:active {
+  color: var(--red);
+  border-color: rgba(255, 90, 95, 0.45);
+  background: rgba(255, 90, 95, 0.12);
+}
+.preview-note {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--muted-2);
+  text-align: center;
+  text-shadow: var(--muted-shadow, none);
+}

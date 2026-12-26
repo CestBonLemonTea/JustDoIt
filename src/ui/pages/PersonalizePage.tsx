@@ -74,6 +74,7 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
             >
               开 始
             </div>
+            <div className="preview-note">本周 12月21日 – 12月28日 · 弱化小字预览</div>
           </div>
         </div>
       </div>
@@ -236,6 +237,26 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
             value={p.buttonOpacity}
             min={40}
             onChange={(v) => void updatePersonalization({ buttonOpacity: v })}
+          />
+        </div>
+      </div>
+
+      <div className="section-title">文字可读性</div>
+      <div className="setting-group">
+        <div className="setting-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+          <div className="row">
+            <div>
+              <div className="label">次要文字亮度</div>
+              <div className="desc">
+                调亮「当前方案」、日期范围、底部提示与链接这类弱化小字，并加一层暗影；底图较花时往右拉更清楚（0 = 默认）
+              </div>
+            </div>
+          </div>
+          <Slider
+            label="次要文字亮度"
+            value={p.mutedBrightness ?? 0}
+            min={0}
+            onChange={(v) => void updatePersonalization({ mutedBrightness: v })}
           />
         </div>
       </div>

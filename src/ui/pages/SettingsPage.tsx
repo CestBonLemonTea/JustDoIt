@@ -198,7 +198,7 @@ export function SettingsPage({
             <button className="list-link" onClick={onPersonalize}>
               <span>外观</span>
               <span className="right">
-                {data.settings.personalization.gifMode ? 'GIF 界面已开' : '主题 · 底图 · 透明度'} ›
+                {data.settings.personalization.gifMode ? 'GIF 界面已开' : '主题 · 底图 · 文字亮度'} ›
               </span>
             </button>
             <button className="list-link" onClick={() => setSection('data')}>

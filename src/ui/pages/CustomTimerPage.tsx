@@ -47,7 +47,7 @@ export function CustomTimerPage({
   onBack: () => void
   onStart: (input: CustomExerciseInput) => void
 }) {
-  const { data, showToast } = useApp()
+  const { data, showToast, clearCustomHistory } = useApp()
   const init = useMemo(() => readDraft() ?? DEFAULT_INPUT, [])
 
   const [name, setName] = useState(init.name)
@@ -107,7 +107,8 @@ export function CustomTimerPage({
     const seen = new Set<string>()
     const out: CustomExerciseInput[] = []
     const list = data.sessions
-      .filter((s) => s.custom === true && !!s.snapshot.exercises[0])
+      // 只列已经结束/放弃的；正在计时的那条挂在今日页横幅上，不算「历史」
+      .filter((s) => s.custom === true && s.status !== 'active' && !!s.snapshot.exercises[0])
       .sort((a, b) => b.startedAt - a.startedAt)
     for (const s of list) {
       const e = s.snapshot.exercises[0]
@@ -139,6 +140,11 @@ export function CustomTimerPage({
     setSets(String(cfg.sets))
     setRest(String(cfg.restSec))
     setPerSide(cfg.perSide)
+  }
+
+  const clearRecent = async () => {
+    const n = await clearCustomHistory()
+    showToast(n > 0 ? `已清除 ${n} 条最近使用记录` : '没有可清除的记录', 'success')
   }
 
   const submit = () => {
@@ -180,8 +186,11 @@ export function CustomTimerPage({
 
       {recent.length > 0 && (
         <>
-          <div className="section-title" style={{ marginTop: 0 }}>
-            最近用过
+          <div className="section-head" style={{ marginTop: 0 }}>
+            <div className="section-title">最近用过</div>
+            <button type="button" className="section-clear" onClick={() => void clearRecent()}>
+              清除
+            </button>
           </div>
           <div className="recent-list">
             {recent.map((cfg) => {

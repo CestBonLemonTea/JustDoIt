@@ -244,6 +244,7 @@ export function sanitizeSettings(raw: unknown): Settings {
       buttonOpacity: clamp(Math.round(num(p.buttonOpacity, 100)), 40, 100),
       gifMode: p.gifMode === true,
       gifOpacity: clamp(Math.round(num(p.gifOpacity, 100)), 30, 100),
+      mutedBrightness: clamp(Math.round(num(p.mutedBrightness, 0)), 0, 100),
     },
   }
 }
