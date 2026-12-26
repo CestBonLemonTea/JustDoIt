@@ -3177,7 +3177,8 @@ select:focus {
   margin-top: 4px;
 }
 
-.stretch-banner.is-custom {
+.stretch-banner.is-custom,
+.stretch-banner.is-active {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3186,7 +3187,8 @@ select:focus {
   background: rgba(255, 106, 43, 0.1);
   border-color: rgba(255, 106, 43, 0.3);
 }
-.stretch-banner.is-custom .banner-btn {
+.stretch-banner.is-custom .banner-btn,
+.stretch-banner.is-active .banner-btn {
   background: rgba(255, 106, 43, 0.18);
   border-color: rgba(255, 106, 43, 0.4);
   color: #ffd0b8;

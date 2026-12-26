@@ -180,6 +180,16 @@ export default function App() {
       const sessions = await closeCustomSessions()
       const busy = sessions.find((s) => isTrainingNow(s))
       if (busy) {
+        // 同一个动作的单练还没结束：直接回到那次单练接着练（而不是干拦着没法结束）
+        const sameSolo =
+          busy.solo === true &&
+          busy.custom !== true &&
+          busy.dayPlanId === day.id &&
+          busy.snapshot.exercises[0]?.name === (substitute?.name ?? exercise.name)
+        if (sameSolo) {
+          push({ name: 'train', session: busy })
+          return
+        }
         showToast(`「${busy.snapshot.dayTitle}」还没结束，先退出再开新的`, 'error')
         return
       }
@@ -267,6 +277,7 @@ export default function App() {
           onOpenWeek={() => switchTab('week')}
           onCustom={() => push({ name: 'custom' })}
           onResumeCustom={(session) => push({ name: 'train', session })}
+          onResumeOther={(session) => push({ name: 'train', session })}
         />
       )}
 

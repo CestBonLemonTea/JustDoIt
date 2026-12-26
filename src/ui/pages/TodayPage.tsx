@@ -20,6 +20,7 @@ export function TodayPage({
   onOpenWeek,
   onCustom,
   onResumeCustom,
+  onResumeOther,
 }: {
   onStart: (day: DayPlan) => void
   onPickDay: () => void
@@ -28,6 +29,8 @@ export function TodayPage({
   onOpenWeek: () => void
   onCustom: () => void
   onResumeCustom: (session: Session) => void
+  /** 继续别处挂着的训练（另一天的整套训练 / 单练），用于结束它或接着练 */
+  onResumeOther: (session: Session) => void
 }) {
   const { data, markDayOff, clearDayOff, dayOffFor } = useApp()
   const [offOpen, setOffOpen] = useState(false)
@@ -58,6 +61,37 @@ export function TodayPage({
   const otherActive = data.sessions.find(
     (x) => isTrainingNow(x) && x.weekKey === weekKey && x.dayPlanId !== (day?.id ?? '') && aliveIds.has(x.dayPlanId),
   )
+
+  // 今天这天的「单练」进行中：它不参与日进度（latestSessionFor 排除 solo），
+  // 但会拦住再练一次 / 新训练，所以必须给一个「继续」入口去结束它
+  const todaySolo = day
+    ? data.sessions.find(
+        (x) =>
+          x.solo === true &&
+          x.custom !== true &&
+          isTrainingNow(x) &&
+          x.weekKey === weekKey &&
+          x.dayPlanId === day.id,
+      )
+    : undefined
+
+  const otherBanner = otherActive ? (
+    <div className="stretch-banner is-active">
+      <div>▶ 进行中 · {otherActive.snapshot.dayTitle}</div>
+      <button className="banner-btn" onClick={() => onResumeOther(otherActive)}>
+        继续
+      </button>
+    </div>
+  ) : null
+
+  const soloBanner = todaySolo ? (
+    <div className="stretch-banner is-active">
+      <div>▶ 单练进行中 · {todaySolo.snapshot.dayTitle}</div>
+      <button className="banner-btn" onClick={() => onResumeOther(todaySolo)}>
+        继续
+      </button>
+    </div>
+  ) : null
 
   // 今天还没结束的自定义计时：临时会话不进 plan 的天，单独给个「继续」入口
   const todayKey = trainingDayKey(now, resetHour)
@@ -127,6 +161,8 @@ export function TodayPage({
             </div>
             <div className="today-sets">恢复也是训练的一部分</div>
           </div>
+          {otherBanner}
+          {soloBanner}
           {customBanner}
           {day && day.exercises.length > 0 && (
             <button className="btn secondary" style={{ marginBottom: 10 }} onClick={() => onStart(day)}>
@@ -155,6 +191,9 @@ export function TodayPage({
             </div>
             <div className="today-sets">去周计划给这天加上动作，或直接改成休息日</div>
           </div>
+          {otherBanner}
+          {soloBanner}
+          {customBanner}
           <button className="btn primary" style={{ marginBottom: 10 }} onClick={onOpenWeek}>
             去加动作
           </button>
@@ -201,6 +240,8 @@ export function TodayPage({
             </div>
           )}
 
+          {otherBanner}
+          {soloBanner}
           {customBanner}
 
           {off && (
@@ -262,7 +303,7 @@ export function TodayPage({
                 </button>
                 <div className="hint">
                   {otherActive
-                    ? `「${otherActive.snapshot.dayTitle}」正在进行中，先退出再开新的`
+                    ? `「${otherActive.snapshot.dayTitle}」正在进行中，点上方「继续」结束它再开新的`
                     : circuit
                       ? `${day.exercises.length} 个动作 · ${total} 组 · 轮转 ${cycles} 圈`
                       : `${day.exercises.length} 个动作 · 共 ${total} 组`}
