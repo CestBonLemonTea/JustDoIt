@@ -45,24 +45,26 @@ export function dispatchBack(): boolean {
   return false
 }
 
-/* ---------------- 根页面：两次返回退出 ---------------- */
-/** 第一次返回时的提示（由 App 注册，用 toast 展示） */
-let exitHint: (() => void) | null = null
-/** 上一次「没被任何页面接住」的返回时间 */
-let lastBackAt = 0
-/** 两次返回的间隔上限 */
-const EXIT_WINDOW_MS = 2500
+/* ---------------- 根页面：返回键 → 退出确认弹窗 ---------------- */
+/** 根页面收到返回时请求弹「退出应用？」确认框（由 App 注册） */
+let exitRequest: (() => void) | null = null
 
-export function setExitHintHandler(fn: (() => void) | null): () => void {
-  exitHint = fn
+export function setExitRequestHandler(fn: (() => void) | null): () => void {
+  exitRequest = fn
   return () => {
-    if (exitHint === fn) exitHint = null
+    if (exitRequest === fn) exitRequest = null
   }
 }
 
-/** 供测试用 */
-export function resetExitState(): void {
-  lastBackAt = 0
+/**
+ * 一次完整的硬件返回处理：
+ * 1. 页面 / 弹窗 / 路由栈接住 → 消费掉；
+ * 2. 谁都没接住（已在根页面）→ 请求 App 弹「退出应用？」确认框。
+ */
+export function handleBackPress(): boolean {
+  if (dispatchBack()) return true
+  exitRequest?.()
+  return true
 }
 
 function isNative(): boolean {
@@ -77,27 +79,13 @@ export async function initHardwareBack(): Promise<void> {
   inited = true
   try {
     const { App } = await import('@capacitor/app')
-    await App.addListener('backButton', async () => {
-      // 页面/弹窗/路由接住了，就不算「想退出」
-      if (dispatchBack()) {
-        lastBackAt = 0
-        return
-      }
-
+    await App.addListener('backButton', () => {
       /**
-       * 已经在根页面：第一次提示，第二次真退出。
-       * 之前是 minimizeApp（回桌面但进程还活着），
-       * 而本 App 在电池白名单里，后台会一直占内存。
+       * 页面/弹窗/路由接住了就消费掉；
+       * 已经在根页面（今日 / 周计划 / 历史 / 设置）且没有弹窗或二级页接住：
+       * 弹「退出应用？」确认框，确认后彻底退出并结束进程（不再用「再按一次退出」）。
        */
-      const now = Date.now()
-      if (now - lastBackAt < EXIT_WINDOW_MS) {
-        lastBackAt = 0
-        const { exitAppCompletely } = await import('./appExit')
-        await exitAppCompletely()
-        return
-      }
-      lastBackAt = now
-      exitHint?.()
+      handleBackPress()
     })
   } catch {
     /* 插件不可用时静默降级 */

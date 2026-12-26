@@ -5,6 +5,8 @@ import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
 
 import androidx.core.app.NotificationCompat;
 
@@ -25,7 +27,7 @@ public class AlarmReceiver extends BroadcastReceiver {
     public static final String EXTRA_BODY = "body";
 
     /** 和 MainActivity / notify.ts 里的渠道保持一致 */
-    private static final String CHANNEL_ID = "countdown_v2";
+    private static final String CHANNEL_ID = "countdown_v3";
     /** 和 LocalNotifications / CountdownNotifyPlugin 用的 id 一致 */
     static final int NOTIFICATION_ID = 1001;
 
@@ -60,8 +62,19 @@ public class AlarmReceiver extends BroadcastReceiver {
                 // 每次都要响，不要因为同 id 已存在就被静默更新
                 .setOnlyAlertOnce(false)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
+                // 闹钟类别：通话/静音等场景下更容易被系统按「闹钟」放行，锁屏也直接显示内容
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setWhen(System.currentTimeMillis())
                 .setShowWhen(true);
+
+        // Android 8 以下没有渠道，声音/震动要挂在通知本身上
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            Uri sound = Uri.parse("android.resource://" + ctx.getPackageName() + "/raw/countdown");
+            builder.setSound(sound)
+                    .setVibrate(new long[]{0, 300, 150, 300, 150, 500})
+                    .setDefaults(NotificationCompat.DEFAULT_LIGHTS);
+        }
 
         // App 内已经用 WebAudio 播过铃声时，这里就静音，避免两个声音叠在一起
         if (silent) builder.setSilent(true);

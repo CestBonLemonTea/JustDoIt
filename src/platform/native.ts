@@ -116,14 +116,38 @@ async function requestWakeLock(): Promise<void> {
   }
 }
 
+function isNative(): boolean {
+  try {
+    return !!w.Capacitor?.isNativePlatform?.()
+  } catch {
+    return false
+  }
+}
+
+/** 原生桥在 Android WebView 里由 native-bridge.js 注入；Web 端没有，用来避免无谓的跨桥等待 */
+function hasNativeBridge(): boolean {
+  return isNative() && typeof (w.Capacitor as any)?.nativePromise === 'function'
+}
+
+async function keepAwakePlugin(): Promise<{ P: any } | null> {
+  if (!hasNativeBridge()) return null
+  try {
+    const { registerPlugin } = await import('@capacitor/core')
+    // 用对象包一层：Capacitor 插件是 Proxy，直接 return 会被 Promise 当 thenable 卡住
+    return { P: registerPlugin<any>('KeepAwake') }
+  } catch {
+    return null
+  }
+}
+
 export const keepAwake = {
   /** 开启训练常亮（设置里打开才调用） */
   async on(): Promise<void> {
     keepAwakeEnabled = true
-    const native = capacitorPlugin<{ keepAwake: () => Promise<void> }>('KeepAwake')
-    if (native) {
+    const wrapped = await keepAwakePlugin()
+    if (wrapped) {
       try {
-        await native.keepAwake()
+        await wrapped.P.keepAwake()
         return
       } catch {
         /* 插件失败则退回 Web API */
@@ -133,10 +157,10 @@ export const keepAwake = {
   },
   async off(): Promise<void> {
     keepAwakeEnabled = false
-    const native = capacitorPlugin<{ allowSleep: () => Promise<void> }>('KeepAwake')
-    if (native) {
+    const wrapped = await keepAwakePlugin()
+    if (wrapped) {
       try {
-        await native.allowSleep()
+        await wrapped.P.allowSleep()
       } catch {
         /* noop */
       }

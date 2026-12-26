@@ -57,9 +57,9 @@ const mkEx = (name, tag, scheme, restSec) => ({
   needsConfirm: [],
 })
 
-async function setup() {
+async function setup(confirm = true) {
   await page.evaluate(
-    async ({ trainEx, stretchEx }) => {
+    async ({ trainEx, stretchEx, confirmOn }) => {
       const mod = await import('/src/domain/types.ts')
       const wk = await import('/src/domain/week.ts')
       const s = await import('/src/data/storage.ts')
@@ -78,12 +78,14 @@ async function setup() {
         transitionRestSec: 60,
         ttsOn: false,
         soundOn: false,
+        confirmSkipSwapOn: confirmOn,
       })
       location.reload()
     },
     {
       trainEx: mkEx('深蹲', '训练', '5次×1组', 60),
       stretchEx: mkEx('胸椎旋转', '拉伸', '5次×1组', 30),
+      confirmOn: confirm,
     },
   )
   await page.waitForTimeout(1500)
@@ -213,6 +215,23 @@ ok(
   !after.some((c) => c.op === 'cancel' && c.ids.includes(1002)),
   '拉伸提醒排上之后没有被误撤',
 )
+
+/* ---------------- 场景 3：关闭「设置 → 二次确认」，点确定直接开始休息 ---------------- */
+log('\n[关闭二次确认：点确定直接开始休息]')
+await setup(false)
+await installRecorder()
+await enterTrainAndFinish()
+await page.locator('.btn.secondary').filter({ hasText: '休息一下再拉伸' }).first().click()
+await page.waitForTimeout(500)
+await page.locator('.rest-pick-item').first().click()
+await page.waitForTimeout(200)
+await page.locator('.btn.primary').filter({ hasText: /^确定$/ }).first().click()
+await page.waitForTimeout(1200)
+const t3 = await body()
+ok(!/确认休息/.test(t3), '关闭二次确认后点确定不再弹确认框')
+ok(!/休息一下再拉伸/.test(t3), '直接退出训练页开始休息')
+const calls3 = await page.evaluate(() => window.__calls ?? [])
+ok(calls3.some((c) => c.op === 'schedule' && c.ids.includes(1002)), '关闭二次确认后照常排上拉伸提醒')
 
 log(`\n页面报错: ${errors.length ? errors.slice(0, 2).join(' | ') : '无'}`)
 await b.close()

@@ -1,5 +1,6 @@
 package app.justdoit.training;
 
+import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.media.AudioAttributes;
@@ -12,10 +13,13 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
 
-    /** 通知渠道 ID。改了这里，src/platform/notify.ts 里的 CHANNEL_ID 要同步改 */
-    private static final String CHANNEL_ID = "countdown_v2";
-    /** 旧渠道：创建时震动设置已被系统冻结，删掉避免设置页出现两个同名渠道 */
-    private static final String LEGACY_CHANNEL_ID = "countdown";
+    /** 通知渠道 ID。改了这里，src/platform/notify.ts 与 AlarmReceiver 里的 CHANNEL_ID 要同步改 */
+    private static final String CHANNEL_ID = "countdown_v3";
+    /**
+     * 旧渠道：创建时震动/声音属性已被系统冻结，改代码不生效，只能换新 id 后删掉旧的。
+     * countdown：v1.9 之前的旧渠道；countdown_v2：USAGE_NOTIFICATION 时代（来电时可能被压掉）。
+     */
+    private static final String[] LEGACY_CHANNEL_IDS = {"countdown", "countdown_v2"};
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -26,6 +30,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ExactAlarmPlugin.class);
         registerPlugin(TtsSettingsPlugin.class);
         registerPlugin(VoiceCommandPlugin.class);
+        registerPlugin(KeepAwakePlugin.class);
+        registerPlugin(DeviceStatePlugin.class);
         super.onCreate(savedInstanceState);
         setupCountdownChannel();
     }
@@ -74,20 +80,29 @@ public class MainActivity extends BridgeActivity {
         // 0ms 延迟 → 震 300 → 停 150 → 震 300 → 停 150 → 震 500
         channel.setVibrationPattern(new long[]{0, 300, 150, 300, 150, 500});
         channel.enableLights(true);
+        // 锁屏上也直接显示标题和内容（默认 PRIVATE 在安全锁屏上会被隐藏）
+        channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
 
+        /**
+         * 用「闹钟」音频用途而不是普通通知：
+         * - 来电 / 通话中，通知音量（RING/NOTIFICATION）会被系统压掉或静音，闹钟音量不会；
+         * - 静音模式下闹钟通常仍被允许（除非用户把闹钟也静音），更适合「到点必须响」。
+         */
         Uri sound = Uri.parse("android.resource://" + getPackageName() + "/raw/countdown");
         AudioAttributes attrs = new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setUsage(AudioAttributes.USAGE_ALARM)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build();
         channel.setSound(sound, attrs);
 
         nm.createNotificationChannel(channel);
 
-        try {
-            nm.deleteNotificationChannel(LEGACY_CHANNEL_ID);
-        } catch (Exception ignored) {
-            // 没有旧渠道或系统不支持，忽略
+        for (String legacy : LEGACY_CHANNEL_IDS) {
+            try {
+                nm.deleteNotificationChannel(legacy);
+            } catch (Exception ignored) {
+                // 没有旧渠道或系统不支持，忽略
+            }
         }
     }
 }

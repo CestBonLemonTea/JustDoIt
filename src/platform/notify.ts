@@ -10,8 +10,10 @@
  * 2. SCHEDULE_EXACT_ALARM（Android 12+ 精确闹钟，需用户单独授权）
  * 任一不满足，schedule 会抛异常；不检查就只能「点了没反应」。
  */
-/** 必须和 MainActivity.CHANNEL_ID 一致；渠道设置不可变，改配置只能换 id */
-const CHANNEL_ID = 'countdown_v2'
+import { getDeviceState } from './deviceState'
+
+/** 必须和 MainActivity.CHANNEL_ID / AlarmReceiver.CHANNEL_ID 一致；渠道设置不可变，改配置只能换 id */
+const CHANNEL_ID = 'countdown_v3'
 /** res/raw/countdown.wav —— 自带的提示音，不依赖系统铃声 */
 const SOUND_RES = 'countdown'
 const NOTIFY_ID = 1001
@@ -35,9 +37,46 @@ async function getLN() {
   return { LN: mod.LocalNotifications }
 }
 
+/** 原生桥是否真的可用（Web 端 / 测试里的假原生没有 nativePromise） */
+function hasNativeBridge(): boolean {
+  try {
+    const cap = (window as any).Capacitor
+    return !!(cap?.isNativePlatform?.() && typeof cap?.nativePromise === 'function')
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 原生精确闹钟插件（AlarmManager.setAlarmClock）。
+ *
+ * 之前这里直接 `return registerPlugin('ExactAlarm')`，而 Capacitor 插件是 Proxy，
+ * 被 async 函数返回后 Promise 会把它当 thenable 调 `.then()` —— 调用永远不回话，
+ * 整个排期卡死，所以当时被迫改回 LocalNotifications。
+ * 现在用对象包一层，避开 thenable 陷阱；没有原生桥（Web/测试）时返回 null 走 LN。
+ */
+async function getExactAlarm(): Promise<{ P: any } | null> {
+  if (!hasNativeBridge()) return null
+  try {
+    const { registerPlugin } = await import('@capacitor/core')
+    return { P: registerPlugin<any>('ExactAlarm') }
+  } catch {
+    return null
+  }
+}
+
 let channelReady = false
 /** 最近一次排期的目标时间，用来算「实际投递延迟」 */
 let lastScheduledAt = 0
+/** 最近一次成功排期的 key（id|at|title|body）：同一条提醒不重复 cancel + schedule，避免切后台瞬间丢通知 */
+let scheduledKey: string | null = null
+let scheduledId: number | null = null
+/** 倒计时走的是哪条通道：native = 原生 setAlarmClock，ln = LocalNotifications 兜底 */
+let countdownVia: 'native' | 'ln' | null = null
+
+function planKey(id: number, notice: CountdownNotice): string {
+  return `${id}|${notice.at}|${notice.title}|${notice.body}`
+}
 
 /**
  * 最近一次排期落到 localStorage。
@@ -275,20 +314,25 @@ async function schedule(id: number, notice: CountdownNotice, extra?: Record<stri
     return { ok: false, reason: 'not-scheduled', detail: '时间太近' }
   }
 
+  const key = planKey(id, notice)
+  if (scheduledKey === key && scheduledId === id) {
+    // 切后台时 TrainPage 会再排一次同样的提醒：已经排过就别 cancel 再 schedule，
+    // 跨桥调用在切后台瞬间可能被挂起，cancel 完没来得及 schedule 就等于把通知丢了
+    pushTrace('schedule', `id=${id} 已在队列，跳过重复排期`)
+    return { ok: true }
+  }
+
   /**
-   * 只用 LocalNotifications 排期。
+   * 倒计时（1001）走原生 setAlarmClock：Doze / 省电策略都不会推迟它，
+   * 锁屏、后台、通话中也能由 AlarmReceiver 用「闹钟」渠道响铃 + 弹窗。
+   * 原生插件不可用或报错时自动退回 LocalNotifications；拉伸提醒仍走 LN。
    *
-   * 早先走原生 setAlarmClock（Doze 不推迟、更准），但这台机器上
-   * `registerPlugin('ExactAlarm')` 之后的调用**永远不回话**：日志里只有
-   * 「请求 at=...」，没有「闹钟已排 / 超时 / 失败」任何一条 —— 卡在拿插件那一步，
-   * 后面的兜底全都没机会跑。与其依赖一条会静默失效的通道，不如用能验证的：
-   * LN 排完立刻 getPending 确认真的入队。
-   *
-   * 准点率由两层保证：
-   * 1. 模块级兜底定时器 —— JS 还活着就到点自己发（实测切后台后 JS 仍在跑）
-   * 2. LN 的 allowWhileIdle —— JS 真被冻结时的最后一道
+   * 准点率由三层保证：
+   * 1. 原生 setAlarmClock（App 被杀也能触发）
+   * 2. 模块级兜底定时器 —— JS 还活着就到点自己发
+   * 3. LN 的 allowWhileIdle（原生通道不可用时的兜底）
    */
-  const result = await scheduleViaLN(id, notice, extra)
+  const result = id === NOTIFY_ID ? await scheduleExactAlarm(notice) : await scheduleViaLN(id, notice, extra)
 
   // 权限只影响「能不能显示」，排完再查；查不到也不影响已经排好的闹钟
   void raceTimeout(ensureNotifyPermission(), 1500, false).then((ok) => {
@@ -296,6 +340,38 @@ async function schedule(id: number, notice: CountdownNotice, extra?: Record<stri
   })
 
   return result
+}
+
+/** 原生 setAlarmClock 排倒计时；失败退回 LocalNotifications */
+async function scheduleExactAlarm(notice: CountdownNotice): Promise<ScheduleResult> {
+  const wrapped = await getExactAlarm()
+  if (!wrapped) return scheduleViaLN(NOTIFY_ID, notice)
+  try {
+    const r = await raceTimeout<{ ok?: boolean; exact?: boolean } | null>(
+      wrapped.P.set({ at: notice.at, title: notice.title, body: notice.body }),
+      2500,
+      null,
+    )
+    lastScheduledAt = notice.at
+    rememberSchedule(notice.at)
+    scheduledKey = planKey(NOTIFY_ID, notice)
+    scheduledId = NOTIFY_ID
+    countdownVia = 'native'
+    if (r === null) {
+      // 桥没回话：闹钟大概率已经排上了，按「已排」处理，别再走 LN 造成响两次；到点还有 JS 兜底
+      pushTrace('schedule', `id=${NOTIFY_ID} at=${hhmmss(notice.at)} 原生闹钟调用超时（按已排处理）`)
+      return { ok: true }
+    }
+    pushTrace(
+      'schedule',
+      `id=${NOTIFY_ID} at=${hhmmss(notice.at)} 原生闹钟已排 exact=${r?.exact !== false}`,
+    )
+    return { ok: true }
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    pushTrace('schedule', `id=${NOTIFY_ID} 原生闹钟失败：${msg} → 退回 LocalNotifications`)
+    return scheduleViaLN(NOTIFY_ID, notice)
+  }
 }
 
 async function scheduleViaLN(
@@ -335,7 +411,12 @@ async function scheduleViaLN(
     // 排完立刻确认真的进了系统队列，否则等于没排
     const pending = await LN.getPending()
     const found = pending.notifications.some((n: any) => n.id === id)
-    if (found) rememberSchedule(notice.at)
+    if (found) {
+      rememberSchedule(notice.at)
+      scheduledKey = planKey(id, notice)
+      scheduledId = id
+      if (id === NOTIFY_ID) countdownVia = 'ln'
+    }
     pushTrace(
       'schedule',
       `id=${id} at=${hhmmss(notice.at)} exact=${exact} → ${found ? '已入队' : '未入队'}`,
@@ -412,8 +493,26 @@ function armFallback(notice: CountdownNotice): void {
 }
 
 async function cancelById(id: number): Promise<void> {
-  if (id === NOTIFY_ID) clearFallback()
+  if (id === NOTIFY_ID) {
+    clearFallback()
+    countdownVia = null
+  }
+  if (scheduledId === id) {
+    scheduledKey = null
+    scheduledId = null
+  }
   if (!isNative()) return
+  // 原生闹钟通道：cancel 同时撤掉 AlarmManager 里的闹钟和通知栏里的 1001
+  if (id === NOTIFY_ID) {
+    const wrapped = await getExactAlarm()
+    if (wrapped) {
+      try {
+        await raceTimeout(wrapped.P.cancel(), 800, null)
+      } catch {
+        /* noop */
+      }
+    }
+  }
   try {
     const { LN } = await getLN()
     await LN.cancel({ notifications: [{ id }] })
@@ -449,13 +548,34 @@ export async function postCountdownNow(
 }
 
 /**
- * 这条倒计时提醒是否还排在队列里（true = 还没弹出来）。
+ * 通知栏里是否已经有倒计时通知（id=1001）。AlarmManager 没有「是否还在队列」的查询接口，
+ * 原生通道只能用它反推：已弹出 = 不用补发 / 不用撤；没弹出 = 还在等或没排上。
+ * 无法检测（Web / 测试 / 插件不可用）返回 null。
+ */
+export async function countdownNotificationShown(): Promise<boolean | null> {
+  const wrapped = await getExactAlarm()
+  if (!wrapped) return null
+  try {
+    const r = await raceTimeout<{ shown?: boolean } | null>(wrapped.P.isShown(), 900, null)
+    if (r === null) return null
+    return r.shown === true
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 这条倒计时提醒是否还没弹出来（true = 还没弹）。
  *
- * 直接用 LocalNotifications 的 getPending 查 —— 它和排期是同一条通道，
- * 查得到就说明排上了，语义对得上，也不会像查通知栏那样受权限影响。
+ * - 原生闹钟通道：看通知栏里有没有 1001（isShown）
+ * - LocalNotifications 兜底通道：查 getPending 队列
  */
 export async function isCountdownPending(): Promise<boolean> {
   if (!isNative()) return false
+  if (countdownVia !== 'ln') {
+    const shown = await countdownNotificationShown()
+    if (shown !== null) return !shown
+  }
   try {
     const { LN } = await getLN()
     const r = await raceTimeout<{ notifications: any[] } | null>(LN.getPending(), 900, null)
@@ -542,6 +662,34 @@ export async function diagnoseNotifications(): Promise<string> {
         exact === 'granted' ? '已允许' : exact === 'denied' ? '未允许（到点提醒会失效）' : '无法检测'
       }`,
     )
+
+    // 保活相关：电池优化白名单 / 是否在通话中 / 倒计时走的哪条通道
+    const ds = await getDeviceState()
+    lines.push(
+      `电池优化：${
+        ds.ignoringBattery === true
+          ? '已忽略（白名单，后台不易被冻结）'
+          : ds.ignoringBattery === false
+            ? '未忽略（后台/息屏可能被冻结，建议点下面按钮加入白名单）'
+            : '无法检测'
+      }`,
+    )
+    lines.push(
+      `通话状态：${ds.inCall ? '通话中（到点由系统通知响铃，不会提前撤通知）' : '未通话'}`,
+    )
+    lines.push(
+      `倒计时通道：${
+        countdownVia === 'native'
+          ? '原生精确闹钟 setAlarmClock'
+          : countdownVia === 'ln'
+            ? 'LocalNotifications 兜底'
+            : '本次启动还没排过'
+      }`,
+    )
+    const shown = await countdownNotificationShown()
+    if (shown !== null) {
+      lines.push(`倒计时通知：${shown ? '已弹出（通知栏里有 1001）' : '未弹出（等待中或已撤）'}`)
+    }
 
     const chans = await LN.listChannels().catch(() => null)
     const mine = chans?.channels?.find((c: any) => c.id === CHANNEL_ID)

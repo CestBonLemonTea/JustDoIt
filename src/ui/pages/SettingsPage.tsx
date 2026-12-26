@@ -9,6 +9,7 @@ import { countExercises } from '../../import/raw'
 import { trainingWeekdayOf } from '../../domain/week'
 import { SOUND_STYLES, previewSound } from '../../platform/sound'
 import { diagnoseNotifications, sendTestNotification, openExactAlarmSetting } from '../../platform/notify'
+import { openBatterySettings } from '../../platform/deviceState'
 import { probeTts, speak, speakLoud, openTtsInstall, listZhVoices, type VoiceInfo } from '../../platform/tts'
 import { probeVoiceControl, ensureVoicePermission, isNativeApp } from '../../platform/voiceCommand'
 import { TRAIN_MODES, WEEKDAY_LABEL, trainModeOf } from '../../domain/types'
@@ -523,16 +524,16 @@ export function SettingsPage({
 
         <div className="setting-item">
           <div>
-            <div className="label">跳过 / 换边二次确认</div>
+            <div className="label">二次确认</div>
             <div className="desc">
-              训练中点「跳过本组」「换边」先弹确认框，避免手滑误触（「跳过动作」本来就会确认；语音和音量键不受影响）
+              训练中点「跳过本组」「换边」，以及「休息一下再回来拉伸」选好时间点「确定」后，先弹确认框，避免手滑误触（「跳过动作」本来就会确认；语音和音量键不受影响）
             </div>
           </div>
           <Toggle
             checked={s.confirmSkipSwapOn}
             onChange={async (v) => {
               await updateSettings({ confirmSkipSwapOn: v })
-              if (v) showToast('已开启二次确认：跳过本组、换边前会先问一下')
+              if (v) showToast('已开启二次确认：跳过本组、换边、休息后再拉伸前会先问一下')
             }}
           />
         </div>
@@ -857,6 +858,15 @@ export function SettingsPage({
           </button>
           <button className="btn ghost" onClick={() => void openExactAlarmSetting()}>
             打开「闹钟和提醒」授权
+          </button>
+          <button
+            className="btn ghost"
+            onClick={async () => {
+              const ok = await openBatterySettings()
+              if (!ok) showToast('仅 Android App 可用；可到系统设置 → 电池 → 应用启动管理里放行本应用', 'error')
+            }}
+          >
+            忽略电池优化（保活）
           </button>
           <button className="btn secondary" onClick={() => setDiagOpen(false)}>
             关闭

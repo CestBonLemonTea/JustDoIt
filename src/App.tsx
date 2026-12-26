@@ -17,7 +17,8 @@ import { HistoryPage } from './ui/pages/HistoryPage'
 import { TrainPage } from './ui/pages/TrainPage'
 import { CustomTimerPage } from './ui/pages/CustomTimerPage'
 import { Toast, Modal, AppSkeleton } from './ui/components'
-import { setRootBackHandler, initHardwareBack, setExitHintHandler } from './platform/backButton'
+import { setRootBackHandler, initHardwareBack, setExitRequestHandler } from './platform/backButton'
+import { exitAppCompletely } from './platform/appExit'
 import { useKeyboardInset } from './ui/useKeyboardInset'
 import { useScrollMemory } from './ui/useScrollMemory'
 
@@ -65,6 +66,7 @@ export default function App() {
   } = useApp()
   const [stack, setStack] = useState<Route[]>([{ name: 'today' }])
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [exitOpen, setExitOpen] = useState(false)
   const route = stack[stack.length - 1]
   /** 开练是异步的（要落库），连点会创建两条会话 —— 用一个同步锁挡住 */
   const startingRef = useRef(false)
@@ -237,10 +239,10 @@ export default function App() {
     })
   }, [stack.length])
 
-  /* 根页面第一次返回时的提示（第二次会直接退出并杀进程） */
+  /* 根页面按返回键 / 手势：弹「退出应用？」确认框，确认后彻底退出并结束进程 */
   useEffect(() => {
-    return setExitHintHandler(() => showToast('再返回一次退出应用'))
-  }, [showToast])
+    return setExitRequestHandler(() => setExitOpen(true))
+  }, [])
 
   if (!ready) {
     return <AppSkeleton />
@@ -382,6 +384,28 @@ export default function App() {
           {data.plan.days.some((d) => d.exercises.length === 0)
             ? '标「休息日」的练不练都行，没动作的那几天不可选；训练记录会算在所选那天的名下'
             : '训练记录会算在所选那天的名下，不影响其他天的进度'}
+        </div>
+      </Modal>
+
+      <Modal open={exitOpen} title="退出应用？" onClose={() => setExitOpen(false)}>
+        <div className="body">
+          确定退出 JustDoIt 吗？
+          {'\n'}
+          训练进度会保留，下次打开还能接着练；确认后应用会完全退出并结束进程。
+        </div>
+        <div className="modal-actions">
+          <button className="btn secondary" onClick={() => setExitOpen(false)}>
+            取消
+          </button>
+          <button
+            className="btn danger"
+            onClick={() => {
+              setExitOpen(false)
+              void exitAppCompletely()
+            }}
+          >
+            确认退出
+          </button>
         </div>
       </Modal>
 

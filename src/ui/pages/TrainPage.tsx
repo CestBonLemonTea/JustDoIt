@@ -45,6 +45,7 @@ import {
 import { Ring, TagChip, Modal, Overlay } from '../../ui/components'
 import { useApp } from '../../data/store'
 import { haptics, keepAwake } from '../../platform/native'
+import { isInCall } from '../../platform/deviceState'
 import { playTick, playAlarm, primeAudio } from '../../platform/sound'
 import {
   scheduleCountdown,
@@ -435,7 +436,14 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
         pushTrace('cancel', `id=1001 跳过（已到点 ${late}ms，保留通知）`)
         return
       }
-      void cancelCountdown('pre-due')
+      // 来电 / 通话中：App 内 WebAudio 可能被系统压掉，这时撤掉通知就彻底不响了 —— 留给系统通知
+      void isInCall().then((calling) => {
+        if (calling) {
+          pushTrace('cancel', 'id=1001 跳过（通话中，保留通知响铃）')
+          return
+        }
+        void cancelCountdown('pre-due')
+      })
     }, lead)
     return () => window.clearTimeout(timer)
   }, [notifyPlan?.at, notifyPlan?.title, notifyPlan?.body])
@@ -999,7 +1007,10 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
           disabled={!restPickerValid}
           onClick={() => {
             setRestPicker(false)
-            setRestConfirm(restPickerMinutes)
+            const m = restPickerMinutes
+            // 二次确认开关统一管「跳过本组 / 换边 / 休息一下再拉伸」；关掉就直接开始休息
+            if (settingsRef.current.confirmSkipSwapOn) setRestConfirm(m)
+            else startStretchRest(m)
           }}
         >
           确定
