@@ -570,12 +570,6 @@ export async function countdownDelivery(): Promise<CountdownDelivery | null> {
   }
 }
 
-/** 通知栏里是否已经有倒计时通知（id=1001）；无法检测返回 null */
-export async function countdownNotificationShown(): Promise<boolean | null> {
-  const d = await countdownDelivery()
-  return d ? d.shown : null
-}
-
 /**
  * 收掉通知栏里已经响过的倒计时通知（1001），不动还没触发的闹钟。
  * 用在用户已经处理完到点提醒（进入下一组 / 退出训练）之后，避免旧通知一直挂着。
@@ -735,9 +729,21 @@ export async function diagnoseNotifications(): Promise<string> {
             : '本次启动还没排过'
       }`,
     )
-    const shown = await countdownNotificationShown()
-    if (shown !== null) {
-      lines.push(`倒计时通知：${shown ? '已弹出（通知栏里有 1001）' : '未弹出（等待中或已撤）'}`)
+    const delivery = await countdownDelivery()
+    if (delivery) {
+      const posted = delivery.lastPostedAt > 0 ? hhmmss(delivery.lastPostedAt) : ''
+      if (delivery.shown) {
+        lines.push(`倒计时通知：已弹出（通知栏里有 1001${posted ? ` · ${posted} 投递` : ''}）`)
+      } else if (
+        delivery.lastPostedAt > 0 &&
+        lastScheduledAt > 0 &&
+        delivery.lastPostedAt >= lastScheduledAt - 1500
+      ) {
+        // 通知响过、但被点开或划掉了：不是没弹，别再显示成「等待中或已撤」
+        lines.push(`倒计时通知：已响过（${posted} 投递，通知已被点开/划掉）`)
+      } else {
+        lines.push('倒计时通知：未弹出（等待中或已撤）')
+      }
     }
 
     const chans = await LN.listChannels().catch(() => null)
