@@ -483,6 +483,17 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     const prev = prevAnnouncePhase.current
     prevAnnouncePhase.current = state.phase
     if (!settings.ttsOn) return
+    /**
+     * 到点类语音（时间到 / 休息结束）的补播保护：
+     * 挂后台时 JS 被冻结，过十来秒才醒来切到 REST_ALARM —— 系统通知早就「哔哔哔」响过了，
+     * 这时再补一句「休息结束…」既晚又和通知叠在一起。超过 4 秒就不再补播。
+     */
+    const dueAt =
+      state.phase === 'REST_ALARM' ? state.restEndAt : state.phase === 'SET_TIMEUP' ? state.timeUpAt : null
+    if (dueAt && Date.now() - dueAt >= 4000) {
+      pushTrace('skip', `TTS 已过期 ${Date.now() - dueAt}ms，不补播`)
+      return
+    }
     const text = announcementFor(prev, state)
     if (text) {
       // 播报走大音量通道（合成成文件后用 WebAudio 播，和提示音同增益）

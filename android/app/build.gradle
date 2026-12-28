@@ -7,8 +7,8 @@ android {
         applicationId "app.justdoit.training"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 11709
-        versionName "1.17.9"
+        versionCode 11710
+        versionName "1.17.10"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
