@@ -73,6 +73,11 @@ let scheduledKey: string | null = null
 let scheduledId: number | null = null
 /** 倒计时走的是哪条通道：native = 原生 setAlarmClock，ln = LocalNotifications 兜底 */
 let countdownVia: 'native' | 'ln' | null = null
+/**
+ * 当前是否确定「没有待发的倒计时」（撤销后置 true，成功排期后置 false）。
+ * JS 刚加载时默认 false（未知）：可能还有上次进程留下的原生闹钟，需要查一下再决定撤不撤。
+ */
+let countdownIdle = false
 
 function planKey(id: number, notice: CountdownNotice): string {
   return `${id}|${notice.at}|${notice.title}|${notice.body}`
@@ -357,6 +362,7 @@ async function scheduleExactAlarm(notice: CountdownNotice): Promise<ScheduleResu
     scheduledKey = planKey(NOTIFY_ID, notice)
     scheduledId = NOTIFY_ID
     countdownVia = 'native'
+    countdownIdle = false
     if (r === null) {
       // 桥没回话：闹钟大概率已经排上了，按「已排」处理，别再走 LN 造成响两次；到点还有 JS 兜底
       pushTrace('schedule', `id=${NOTIFY_ID} at=${hhmmss(notice.at)} 原生闹钟调用超时（按已排处理）`)
@@ -415,7 +421,10 @@ async function scheduleViaLN(
       rememberSchedule(notice.at)
       scheduledKey = planKey(id, notice)
       scheduledId = id
-      if (id === NOTIFY_ID) countdownVia = 'ln'
+      if (id === NOTIFY_ID) {
+        countdownVia = 'ln'
+        countdownIdle = false
+      }
     }
     pushTrace(
       'schedule',
@@ -496,6 +505,7 @@ async function cancelById(id: number): Promise<void> {
   if (id === NOTIFY_ID) {
     clearFallback()
     countdownVia = null
+    countdownIdle = true
   }
   if (scheduledId === id) {
     scheduledKey = null
@@ -608,6 +618,7 @@ export async function wasCountdownDelivered(at: number): Promise<boolean> {
  */
 export async function isCountdownPending(): Promise<boolean> {
   if (!isNative()) return false
+  if (countdownIdle) return false
   if (countdownVia !== 'ln') {
     const d = await countdownDelivery()
     if (d !== null) {
@@ -639,6 +650,10 @@ export async function isCountdownPending(): Promise<boolean> {
  */
 export async function cancelIfPending(why = ''): Promise<void> {
   if (!isNative()) return
+  if (countdownIdle) {
+    pushTrace('cancel', `id=${NOTIFY_ID} 跳过（当前没有待发提醒） ${why}`)
+    return
+  }
   try {
     if (!(await isCountdownPending())) {
       // 已经弹出来了，别删 —— 用户拿起手机一看通知没了更困惑
